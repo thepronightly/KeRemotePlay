@@ -459,7 +459,8 @@ function render(){
   setText('logsum', L('Ayrıntılar / kayıt', 'Details / log'));
   setText('logopen', L('Kayıt dosyasını aç', 'Open the log file'));
   setText('homebtn', L('Başa dön', 'Back to start'));
-  document.getElementById('homebtn').style.display = mode && !busy() ? '' : 'none';
+  // Also while something runs: going back cancels it.
+  document.getElementById('homebtn').style.display = mode ? '' : 'none';
   const jh = viewJob(S.job);
   if (jh !== lastJob) { document.getElementById('job').innerHTML = jh; lastJob = jh; }
 

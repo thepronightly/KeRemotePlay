@@ -26,7 +26,29 @@ func mlStartPair(hostIP, pin string) (*exec.Cmd, error) {
 	if err := c.Start(); err != nil {
 		return nil, err
 	}
+	mlTrack(c) // the caller waits for it and calls mlUntrack
 	return c, nil
+}
+
+// Moonlight's list and pair commands that are running, so "Back to start" can
+// stop them instead of waiting for their time-outs.
+var (
+	mlRunMu sync.Mutex
+	mlRun   = map[*exec.Cmd]bool{}
+)
+
+func mlTrack(c *exec.Cmd)   { mlRunMu.Lock(); mlRun[c] = true; mlRunMu.Unlock() }
+func mlUntrack(c *exec.Cmd) { mlRunMu.Lock(); delete(mlRun, c); mlRunMu.Unlock() }
+
+func mlKillAll() {
+	mlRunMu.Lock()
+	defer mlRunMu.Unlock()
+	for c := range mlRun {
+		if c.Process != nil {
+			_ = c.Process.Kill()
+		}
+		delete(mlRun, c)
+	}
 }
 
 // outBuf collects a command's output while it runs.
@@ -73,6 +95,8 @@ func mlListAppsWithin(hostIP string, limit time.Duration) ([]string, error) {
 	if err := c.Start(); err != nil {
 		return nil, err
 	}
+	mlTrack(c)
+	defer mlUntrack(c)
 	done := make(chan error, 1)
 	go func() { done <- c.Wait() }()
 	var err error

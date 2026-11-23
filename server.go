@@ -121,6 +121,10 @@ func doAction(req actionReq) error {
 			if m != "" {
 				return errors.New(L("önce başa dön", "go back to the start first"))
 			}
+			// "Back to start" also works while something runs: it is cancelled first.
+			if !abortJob() {
+				return errBusy
+			}
 			return runJob(L("Kapatılıyor", "Closing"), func(j *Job) error {
 				withConfig(func(c *Config) { c.Mode = "" })
 				leaveRole(j, was)

@@ -944,7 +944,50 @@ func TestBridges(t *testing.T) {
 		}
 		c.Close()
 	}
-	if mlHost(47989) != "127.0.0.1" || mlHost(0) != "127.0.0.1" || mlHost(base) != "127.0.0.1:51989" {
+	if mlHost("100.93.189.94", 47989) != "127.93.189.94:47989" || mlHost("100.93.189.94", 0) != "127.93.189.94:47989" ||
+		mlHost("x", base) != "127.0.0.1:51989" || loopFor("127.0.0.1") != "127.0.0.1" {
 		t.Fatal("mlHost")
 	}
+}
+
+// "Back to start" during a job: the job's waits give up and it ends quickly.
+func TestAbortJob(t *testing.T) {
+	started := make(chan struct{})
+	if err := runJob("test", func(j *Job) error {
+		close(started)
+		if waitFor(func() bool { return false }, time.Minute) {
+			return errors.New("should not succeed")
+		}
+		return errAborted
+	}); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	t0 := time.Now()
+	if !abortJob() {
+		t.Fatal("job did not stop")
+	}
+	if d := time.Since(t0); d > 3*time.Second {
+		t.Fatalf("took %v", d)
+	}
+	// The next job starts with the abort cleared.
+	done := make(chan bool, 1)
+	_ = runJob("next", func(j *Job) error { done <- waitFor(func() bool { return true }, time.Second); return nil })
+	if !<-done || jobAbort.Load() {
+		t.Fatal("abort flag not cleared")
+	}
+	waitForPlain(func() bool { return !jobRunning() }, 2*time.Second)
+}
+
+// Each host gets its own loopback address for the client bridge.
+func TestLoopbackPerHost(t *testing.T) {
+	a := loopFor("100.93.189.94")
+	if a != "127.93.189.94" || loopFor("100.65.162.122") == a {
+		t.Fatal(a)
+	}
+	ln, err := net.Listen("tcp", net.JoinHostPort(a, "0"))
+	if err != nil {
+		t.Fatalf("cannot listen on %s: %v", a, err)
+	}
+	ln.Close()
 }

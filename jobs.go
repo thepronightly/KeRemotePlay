@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -63,6 +64,7 @@ func runJob(name string, fn func(j *Job) error) error {
 		return errBusy
 	}
 	jobSeq++
+	jobAbort.Store(false)
 	j := &Job{ID: jobSeq, Name: name, Running: true, Started: time.Now().Unix()}
 	curJob = j
 	jobMu.Unlock()
@@ -170,4 +172,33 @@ func audioInfoCached() AudioInfo {
 		}()
 	}
 	return audV
+}
+
+// ---- leaving while a job runs -----------------------------------------------
+
+// jobAbort is set when the user goes back to the start while a job runs; the
+// job's waits (waitFor, the key wait) give up and its network is closed.
+var jobAbort atomic.Bool
+
+var errAborted = newErr("iptal edildi", "cancelled")
+
+func jobRunning() bool {
+	jobMu.Lock()
+	defer jobMu.Unlock()
+	return curJob != nil && curJob.Running
+}
+
+// abortJob stops what a running job may be waiting on and waits for it to end.
+func abortJob() bool {
+	if !jobRunning() {
+		return true
+	}
+	logf("%s", L("Çalışan işlem iptal ediliyor", "Cancelling the running job"))
+	jobAbort.Store(true)
+	mlKillAll()
+	bridgesDown()
+	nodeStop()
+	stopAgent()
+	ok := waitForPlain(func() bool { return !jobRunning() }, 15*time.Second)
+	return ok
 }

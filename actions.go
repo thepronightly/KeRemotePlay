@@ -460,7 +460,7 @@ func clientPair(j *Job) error {
 	}
 
 	j.Logf("%s", L("Daha önce eşleşmiş mi kontrol ediliyor...", "Checking for an earlier pairing..."))
-	apps, lerr := mlListApps(mlHost(c.SunBase))
+	apps, lerr := mlListApps(mlHost(c.HostIP, c.SunBase))
 	if lerr == nil {
 		clientSetPaired(apps)
 		j.Logf("%s", L("Zaten eşleşmiş. Hazırsın.", "Already paired. You are ready."))
@@ -469,14 +469,14 @@ func clientPair(j *Job) error {
 	logf(L("Moonlight listesi: %v", "Moonlight list: %v"), lerr)
 
 	pin := randPIN()
-	cmd, err := mlStartPair(mlHost(c.SunBase), pin)
+	cmd, err := mlStartPair(mlHost(c.HostIP, c.SunBase), pin)
 	if err != nil {
 		return err
 	}
 	// Moonlight's pairing window never closes by itself (it ends with a dialog
 	// that needs an OK click), so it is always closed for the user here.
 	exited := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(exited) }()
+	go func() { _ = cmd.Wait(); mlUntrack(cmd); close(exited) }()
 	defer func() {
 		select {
 		case <-exited:
@@ -496,7 +496,7 @@ func clientPair(j *Job) error {
 	}
 	if perr != nil {
 		// Moonlight may have been paired after all (then its window only says so).
-		if apps, err := mlListApps(mlHost(c.SunBase)); err == nil {
+		if apps, err := mlListApps(mlHost(c.HostIP, c.SunBase)); err == nil {
 			clientSetPaired(apps)
 			j.Logf("%s", msgReady())
 			return nil
@@ -511,7 +511,7 @@ func clientPair(j *Job) error {
 			deadline = time.Now() // window closed by the user: check once more
 		case <-time.After(1500 * time.Millisecond):
 		}
-		if apps, lerr = mlListApps(mlHost(c.SunBase)); lerr == nil || time.Now().After(deadline) {
+		if apps, lerr = mlListApps(mlHost(c.HostIP, c.SunBase)); lerr == nil || time.Now().After(deadline) {
 			break
 		}
 	}
@@ -546,7 +546,7 @@ func clientRefreshApps(j *Job) error {
 	if err := clientBridge(j); err != nil {
 		return err
 	}
-	apps, err := mlListApps(mlHost(c.SunBase))
+	apps, err := mlListApps(mlHost(c.HostIP, c.SunBase))
 	if err != nil {
 		if errors.Is(err, errNotPaired) {
 			withConfig(func(cf *Config) { cf.Client.Paired = false })
@@ -616,7 +616,7 @@ func clientPlay(j *Job, app string) error {
 		}
 		// Takes a moment when paired; also notices a host that forgot this PC.
 		j.Logf("%s", L("Host kontrol ediliyor...", "Checking the host..."))
-		apps, lerr := mlListAppsWithin(mlHost(c.SunBase), 12*time.Second)
+		apps, lerr := mlListAppsWithin(mlHost(c.HostIP, c.SunBase), 12*time.Second)
 		switch {
 		case lerr == nil:
 			clientSetPaired(apps)
@@ -657,7 +657,7 @@ func clientPlay(j *Job, app string) error {
 	// host notices it and the next connection has to be approved again.
 	args := append(plan.moonlightArgs(), "--no-audio-on-host", "--quit-after")
 	logf(L("Yayın başlatılıyor: %s → %s %v", "Starting the stream: %s → %s %v"), c.HostIP, app, args)
-	if err := mlStream(mlHost(c.SunBase), app, args); err != nil {
+	if err := mlStream(mlHost(c.HostIP, c.SunBase), app, args); err != nil {
 		return err
 	}
 	j.Logf(L("Moonlight açılıyor: %s", "Opening Moonlight: %s"), app)

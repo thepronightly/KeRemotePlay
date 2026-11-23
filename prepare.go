@@ -20,17 +20,31 @@ import (
 	"time"
 )
 
+// waitFor polls cond until it holds or max passes. It gives up at once when the
+// user goes back to the start (jobAbort).
 func waitFor(cond func() bool, max time.Duration) bool {
 	deadline := time.Now().Add(max)
 	for {
 		if cond() {
 			return true
 		}
-		if time.Now().After(deadline) {
+		if time.Now().After(deadline) || jobAbort.Load() {
 			return false
 		}
 		time.Sleep(150 * time.Millisecond)
 	}
+}
+
+// waitForPlain is waitFor without the abort check (for the abort itself).
+func waitForPlain(cond func() bool, max time.Duration) bool {
+	deadline := time.Now().Add(max)
+	for !cond() {
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return true
 }
 
 // ---- host ----------------------------------------------------------------
@@ -216,7 +230,7 @@ func hostWaitKey(j *Job) error {
 	_ = openURL("https://login.tailscale.com/admin/settings/keys")
 	j.Logf("%s", L("Tarayıcıda Tailscale anahtar sayfası açıldı. Anahtarı oluşturup Kopyala'ya basman yeterli.", "The Tailscale keys page is open in the browser. Make the key and press Copy, that is all."))
 	deadline := time.Now().Add(20 * time.Minute)
-	for time.Now().Before(deadline) {
+	for time.Now().Before(deadline) && !jobAbort.Load() {
 		if getConfig().Host.AuthKey != "" {
 			return nil
 		}

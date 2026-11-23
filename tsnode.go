@@ -447,7 +447,7 @@ func startClientBridge(n netLayer, hostIP string, base int) (*bridge, error) {
 	}
 	for _, o := range sunTCPOffsets {
 		p := strconv.Itoa(base + o)
-		ln, err := net.Listen("tcp", "127.0.0.1:"+p)
+		ln, err := net.Listen("tcp", net.JoinHostPort(loopFor(hostIP), p))
 		if err != nil {
 			b.Close()
 			return nil, errPortsTaken
@@ -457,7 +457,7 @@ func startClientBridge(n netLayer, hostIP string, base int) (*bridge, error) {
 	}
 	for _, o := range sunUDPOffsets {
 		p := strconv.Itoa(base + o)
-		pc, err := net.ListenPacket("udp", "127.0.0.1:"+p)
+		pc, err := net.ListenPacket("udp", net.JoinHostPort(loopFor(hostIP), p))
 		if err != nil {
 			b.Close()
 			return nil, errPortsTaken
@@ -611,12 +611,28 @@ func bridgesDown() {
 	brMu.Unlock()
 }
 
-// mlHost is the address Moonlight uses: the local end of the client bridge.
-func mlHost(base int) string {
-	if base <= 0 || base == 47989 {
+
+
+
+// loopFor is the local address of the client bridge for a host: 127 plus the
+// last three parts of the host's Tailscale address (100.93.189.94 →
+// 127.93.189.94). Moonlight remembers PCs by address, so a plain 127.0.0.1 can
+// match an old, dead entry (a test Sunshine, an earlier host) and hang; each
+// host getting its own loopback address avoids that. All of 127/8 is loopback.
+func loopFor(hostIP string) string {
+	a, err := netip.ParseAddr(hostIP)
+	if err != nil || !a.Is4() {
 		return "127.0.0.1"
 	}
-	return "127.0.0.1:" + strconv.Itoa(base)
+	b := a.As4()
+	if b[0] == 127 {
+		return a.String()
+	}
+	return netip.AddrFrom4([4]byte{127, b[1], b[2], b[3]}).String()
 }
 
-
+// mlHost is the address Moonlight uses: the local end of the client bridge,
+// always with the port, so Moonlight never falls back to an old entry.
+func mlHost(hostIP string, base int) string {
+	return net.JoinHostPort(loopFor(hostIP), strconv.Itoa(sunPortOr(base)))
+}
