@@ -137,11 +137,13 @@ func leaveRole(j *Job, mode string) {
 	case "host":
 		hostEndSession(L("Host'tan çıkıldı", "Left the host screen"), false)
 		stopAgent()
+		bridgesDown()
 		hostStopSunshine(j)
-		tsRestore(j)
+		nodeStop()
 	case "client":
 		mlStop()
-		tsRestore(j)
+		bridgesDown()
+		nodeStop()
 		clientLeave("")
 	}
 }

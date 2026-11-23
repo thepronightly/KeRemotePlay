@@ -2,9 +2,10 @@
 
 **English** · [Türkçe](README.tr.md)
 
-One small Windows app that installs and runs the Sunshine + Tailscale + Moonlight trio for you.
-Streaming is still done by Sunshine/Moonlight. KeRemotePlay takes care of the setup, the network,
-the pairing and the "why does it stutter?" question.
+One small Windows app that sets up Sunshine + Moonlight for you and connects the two PCs over a
+private network that is built into the app (Tailscale, embedded). Streaming is still done by
+Sunshine/Moonlight. KeRemotePlay takes care of the setup, the network, the pairing and the
+"why does it stutter?" question.
 
 It was made for **couch co-op over the internet**: you play a game like FIFA on your PC, your
 friend joins from home with their own controller, and you talk on Discord.
@@ -12,32 +13,39 @@ friend joins from home with their own controller, and you talk on Discord.
 The app speaks English and Turkish. It starts in your Windows display language; the **EN / TR**
 button at the top right switches it, and the choice is remembered.
 
-> **Version 0.9.7 (beta).** Written for a group of friends and used that way. Before using it, read
+> **Version 0.9.8 (beta).** Written for a group of friends and used that way. Before using it, read
 > **[Security and known limits](#security-and-known-limits)**: the connection code carries a key
 > to your Tailscale network, and your friend sees your screen and can use your keyboard.
 > If something goes wrong, look at the log in `%APPDATA%\KeRemotePlay\krp.log`.
+>
+> **0.9.8 changed the network:** Tailscale is no longer installed; it runs inside KeRemotePlay.
+> Both of you need 0.9.8 (or both an older version).
 
 ## How it works
 
 ```
- Friend's PC (Client)                              Your PC (Host)
- ┌──────────────────────┐   Tailscale (WireGuard)  ┌──────────────────────┐
- │ KeRemotePlay         │ ◀──────────────────────▶ │ KeRemotePlay         │
- │  └ Moonlight         │   direct P2P, relay if   │  ├ Sunshine (stream) │
- │                      │   it has to              │  └ Pairing service   │
- └──────────────────────┘                          │     (port 47900)     │
-                                                   └──────────────────────┘
+ Friend's PC (Client)                                  Your PC (Host)
+ ┌────────────────────────┐  Tailscale (WireGuard),  ┌──────────────────────────┐
+ │ KeRemotePlay           │  inside the app          │ KeRemotePlay             │
+ │  ├ Tailscale (built in)│ ◀──────────────────────▶ │  ├ Tailscale (built in)  │
+ │  └ bridge on 127.0.0.1 │  direct P2P, relay if    │  ├ bridge → Sunshine     │
+ │     ▲                  │  it has to               │  └ pairing service 47900 │
+ │  Moonlight             │                          │  Sunshine (stream)       │
+ └────────────────────────┘                          └──────────────────────────┘
 ```
 
 1. The host logs into Tailscale once with their own (free) account and makes an **auth key**.
 2. Each time the app opens it asks: Host or Client? Pressing Host starts the needed services in
    the background and makes a new **connection code** (`KRP1-…`). The code is not saved; it is new
    every time.
-3. Your friend pastes the code. The app puts them on the host's Tailscale network and asks the host:
-   *"friend-pc wants to connect to your PC. Allow it?"*
+3. Your friend pastes the code. Their KeRemotePlay joins the host's Tailscale network with the key
+   in the code and asks the host: *"friend-pc wants to connect to your PC. Allow it?"*
 4. If the host says **Yes**, Moonlight is paired with a random PIN. **Nobody types a PIN.**
 5. After that it is just **▶ Play**. When the session ends the pairing is removed; the next
    connection asks for permission again.
+
+Only the KeRemotePlay program joins the network, not the whole PC. Moonlight talks to a small
+bridge on `127.0.0.1`, which carries the stream to the host's Sunshine over the built-in Tailscale.
 
 ## Usage
 
@@ -45,10 +53,9 @@ You both open `KeRemotePlay.exe`. Nothing else needs to be installed first. Each
 app asks whether this PC is the **Host** or the **Client**.
 
 **The PC that runs the game (you):** press **Host**.
-1. Missing programs (Sunshine, Tailscale, the ViGEmBus controller driver) are downloaded and
-   installed, Sunshine is set up and a firewall rule is added. Windows asks for permission **once**
-   for all of it.
-2. *First time:* Tailscale opens in the browser; log in with Google/Microsoft/GitHub.
+1. Missing programs (Sunshine, the ViGEmBus controller driver) are downloaded and installed,
+   Sunshine is set up and a firewall rule is added. Windows asks for permission **once** for all of it.
+2. *First time:* the Tailscale login opens in the browser; log in with Google/Microsoft/GitHub.
 3. *First time:* the Tailscale keys page opens: **Generate auth key…** → **Reusable** →
    **Generate key** → **Copy**. KeRemotePlay takes the key from the clipboard by itself.
 4. The connection code is ready and **already on the clipboard**. Paste it to your friend.
@@ -56,9 +63,9 @@ app asks whether this PC is the **Host** or the **Client**.
 Later starts skip the setup steps, but the code is new every time.
 
 **Your friend:** opens KeRemotePlay, presses **Client**, pastes the code (if it is on the clipboard
-it appears by itself) → **Connect**. Moonlight and Tailscale are installed if needed (Windows asks
-once), the app joins the host's network and asks the host for permission. Then **▶ Play**. Your
-friend does not need a Tailscale account.
+it appears by itself) → **Connect**. Moonlight is installed if needed (Windows asks once), the app
+joins the host's network and asks the host for permission. Then **▶ Play**. Your friend does not
+need a Tailscale account or a Tailscale install.
 
 On the host the question stays open for 60 seconds; the window comes to the front, flashes in the
 taskbar and plays a sound. After **No**, the same PC cannot ask again for 30 seconds.
@@ -78,10 +85,11 @@ KeRemotePlay must stay open on the host while you play.
 Services only run while the Host or Client screen is open. When you press **Back to start** or close
 the app:
 
-- **Host:** the session ends, the pairing port (47900) closes, Sunshine stops.
-- **Client:** the Moonlight stream closes.
-- **Tailscale on both:** if you were on another Tailscale network before, it switches back to it;
-  otherwise it disconnects. Tailscale itself stays installed; only its connection is closed.
+- **Host:** the session ends, the pairing service and the bridge close, Sunshine stops.
+- **Client:** the Moonlight stream and the bridge close.
+- **Tailscale on both:** the built-in connection closes with the app. A Tailscale you installed
+  yourself is never touched. Your friend's device disappears from your Tailscale network by itself
+  a while after it goes offline.
 
 Sunshine no longer starts with Windows. For this Windows asks for permission once on the first Host
 start; after that starting and stopping it asks nothing.
@@ -89,7 +97,8 @@ start; after that starting and stopping it asks nothing.
 **Note:** pressing Host removes **all** pairings in this PC's Sunshine, including other devices you
 paired with Moonlight by hand.
 
-If Windows Firewall also asks "allow access?", press **Allow**.
+If Windows Firewall asks whether KeRemotePlay may communicate, press **Allow**. Without it the
+connection still works, but through a relay server, with more latency.
 
 ### Stream settings: resolution, FPS, bitrate
 
@@ -218,17 +227,16 @@ Tailscale network** for as long as the key is valid:
 
 - The secret part of the code changes every time you start as Host, and every connection asks for
   your permission. So nobody can connect to your **game** unnoticed with an old code.
-- But the auth key stays the same (Reusable). Someone with an old code can still join your
-  **network**, and with Tailscale's default settings reach **other devices** on it (NAS, other PCs,
-  printer).
+- But the auth key stays the same (Reusable). Someone with an old code can still use the key in an
+  ordinary Tailscale app, join your **network**, and with Tailscale's default settings reach
+  **other devices** on it (NAS, other PCs, printer).
 - Only send the code privately, to people you trust. Do not paste it into a public channel.
 
 There are two ways to prevent this. Picking one is **strongly recommended**:
 
 1. **Make a separate Tailscale account for KeRemotePlay (simplest).** For example with a separate
-   Google or GitHub account. Then that network holds nothing but the gaming PC. If you have your
-   own Tailscale network, KeRemotePlay does not break it: when you leave the Host screen it switches
-   back to your previous network.
+   Google or GitHub account. Then that network holds nothing but the gaming PC. KeRemotePlay's
+   built-in Tailscale has its own login and never touches a Tailscale you installed yourself.
 2. **Safe mode:** if you use your own network, use the ACL below so friends' devices can only
    reach the game ports.
 
@@ -249,18 +257,17 @@ KeRemotePlay.
 
 On the first Host and Client setup Windows asks for permission once. With it:
 
-- winget installs **Sunshine, Tailscale, ViGEmBus** (host) and **Moonlight, Tailscale** (client).
+- winget installs **Sunshine, ViGEmBus** (host) and **Moonlight** (client). Tailscale is not
+  installed; it is part of KeRemotePlay.
 - **Sunshine settings** change (`sunshine.conf`: controller driver `vigembus`, controller type
   `x360`) and a user name/password is set for Sunshine's web panel.
 - **Sunshine's service is set to "manual start"** and your user gets permission to start and stop
   it. Sunshine **no longer starts with Windows**; it only runs while the Host screen is open. Keep
   this in mind if you use Sunshine for other things and want it always on.
-- **Tailscale** on the host is set to "unattended" mode (so it can stay connected while you are
-  signed out).
-- Two inbound **Windows Firewall** rules are added, for the pairing service and for Sunshine's
-  ports. Both are open **only to Tailscale addresses** (100.64.0.0/10). Note that Sunshine's own
-  installer may have added its own "Sunshine" rules that are open to **every network**; see
-  *What is open on the network* below.
+- One inbound **Windows Firewall** rule, "KeRemotePlay-Tailscale", lets in UDP on ports 41645 and
+  41646, where the built-in Tailscale makes direct connections. Without it the connection goes
+  through a relay server. The rules of versions up to 0.9.7 ("KeRemotePlay-Agent",
+  "KeRemotePlay-Sunshine") are removed.
 
 ### Your Sunshine pairings are removed
 
@@ -270,45 +277,49 @@ like a TV or tablet with Moonlight by hand, you have to pair them again every ti
 
 ### What is open on the network
 
-- **47900/TCP (pairing service):** open only while the Host screen is open. It only answers
-  Tailscale addresses that know the secret in the code. It closes when you go back to the start.
-- **Sunshine ports (47984–48010):** while Sunshine runs. KeRemotePlay's own rule opens them to the
-  Tailscale network only, and who inside the Tailscale network can reach them is up to the ACL
-  (Safe mode). **But** Sunshine's installer usually adds its own "Sunshine" firewall rules, open to
-  every network. With those, Sunshine is also reachable from your home network and from **any
-  other VPN you are on** (ZeroTier, Hamachi, Radmin VPN, a second Tailscale network…).
+- **Pairing service (47900) and Sunshine's ports (47984–48010) on the Tailscale network:** only
+  while the Host screen is open. They exist only inside KeRemotePlay's built-in Tailscale, not on
+  your PC's own network adapters. The pairing service only answers requests that carry the secret
+  in the code; who on the Tailscale network can reach them at all is up to the ACL (Safe mode).
+- **On your friend's PC:** while they play, a bridge listens on `127.0.0.1` only, for Moonlight.
+  Their PC does not join your network; only KeRemotePlay does.
+- **But Sunshine itself** listens on all of your PC's networks while it runs, and its installer
+  usually adds "Sunshine" firewall rules open to every network. So Sunshine is also reachable from
+  your home network and from **any other VPN you are on** (ZeroTier, Hamachi, Radmin VPN…).
   - Only a Moonlight that you paired can actually stream, and KeRemotePlay removes all pairings at
     every Host start and session end. But a Moonlight that is still paired, for example during a
     session, can reach you on any of these networks, not only through KeRemotePlay.
   - Moonlight remembers every address it has seen for your PC and tries them all. A VPN whose
     window you closed often keeps running as a Windows service and stays connected.
   - If you do not use another VPN, uninstall it. To limit Sunshine itself, open *Windows Defender
-    Firewall with Advanced Security* → *Inbound Rules*, and disable the rules named "Sunshine"
-    (KeRemotePlay's "KeRemotePlay-Sunshine" rules keep Tailscale working).
-- If the app is killed (Task Manager, power cut), Sunshine and Tailscale may stay on. KeRemotePlay
-  stops a leftover Sunshine the next time it starts.
+    Firewall with Advanced Security* → *Inbound Rules*, and disable the rules named "Sunshine".
+    KeRemotePlay does not need them: it reaches Sunshine on the PC itself (127.0.0.1).
+- If the app is killed (Task Manager, power cut), Sunshine may stay on. KeRemotePlay stops a
+  leftover Sunshine the next time it starts. The built-in Tailscale always stops with the app.
 
 ### Other
 
-- **Your friends' devices show up in your Tailscale account.** You can see and remove them in the
-  admin page.
-- **An auth key expires after 90 days.** Friends already connected are not affected. For a new
-  friend, make a new key and update it in the app with **Change the invite key**.
-- **A device key may expire after 180 days.** Your friend then has to connect again. To avoid it,
-  pick *Disable key expiry* for that device in the Tailscale admin page (Safe mode does this by
-  itself).
+- **Your friend's device shows up in your Tailscale network while they play** (named after their
+  PC, starting with `krp-`). It is an *ephemeral* device: Tailscale removes it by itself a while
+  after your friend closes KeRemotePlay.
+- **The host's own login** is kept in `%APPDATA%\KeRemotePlay\tsnet\host`. Tailscale may ask you
+  to log in again after 180 days; to avoid it, pick *Disable key expiry* for that device in the
+  Tailscale admin page.
+- **An auth key expires after 90 days.** For new connections, make a new key and update it in the
+  app with **Change the invite key**.
 - Settings are stored in **plain text** in `%APPDATA%\KeRemotePlay\config.json` (Sunshine password
   and auth key included). Do not share this file; look inside the log (`krp.log`) before sending it
   to anyone.
 - **The exe is not signed.** Windows SmartScreen may say "unrecognized app". Only download the exe
-  from this repository's **Releases** page (built by GitHub Actions, with its SHA256 next to it), or build it yourself from source (see *Development*).
+  from this repository's **Releases** page (built by GitHub Actions, with its SHA256 next to it),
+  or build it yourself from source (see *Development*).
 - Tailscale's free plan is for non-commercial use.
 - Windows only. MIT licensed, **with no warranty of any kind** (see [LICENSE](LICENSE)).
 
 ### Safe mode (friends can only reach the game)
 
-In the Tailscale admin → **Access controls** page, add the following. Put the host's Tailscale
-address in place of `100.x.y.z`:
+In the Tailscale admin → **Access controls** page, add the following. Put the host's address in
+place of `100.x.y.z`: in **Machines** it is the device named `krp-<your PC's name>`.
 
 ```json
 {
@@ -321,24 +332,28 @@ address in place of `100.x.y.z`:
 ```
 
 Then pick **Tags → tag:krp-friend** when you make the auth key. Devices that join with this key can
-only reach the host's game ports, and their keys do not expire.
+only reach the host's game ports.
 
 ## Third-party software
 
-KeRemotePlay does not bundle any of these programs. Each is installed by winget from its own
-official source and comes with its own license. KeRemotePlay only calls them from the command line
-or through their own web APIs.
+**Installed separately** by winget, each from its own official source and with its own license.
+KeRemotePlay only calls them from the command line or through their own web APIs.
 
 | Program | Used for | License / note |
 |---|---|---|
 | [Sunshine](https://github.com/LizardByte/Sunshine) | Streaming on the host | GPL-3.0 |
 | [Moonlight](https://moonlight-stream.org/) | Opening the stream on the client | GPL-3.0. For controller detection, Moonlight's own SDL library is loaded (zlib). |
-| [Tailscale](https://tailscale.com/) | Private network between the two PCs | The client core is open source (BSD-3). The service is under Tailscale's terms; the free plan is for personal, non-commercial use. Plan limits can change over time. |
 | [ViGEmBus](https://github.com/nefarius/ViGEmBus) | Your friend's controller appears as an Xbox controller on the host | BSD-3. The project is **retired** and no longer updated. It works for now; if a future Windows update breaks it, a fix may not come. |
 
+**Built into the exe:**
+
+| Library | Used for | License / note |
+|---|---|---|
+| [Tailscale](https://github.com/tailscale/tailscale) (`tsnet`) and its dependencies (wireguard-go, gVisor and others) | The private network between the two PCs | BSD-3-Clause, MIT, Apache-2.0. The full list of licenses ships with each release as `THIRD_PARTY_NOTICES.txt`. The Tailscale *service* is under Tailscale's terms; the free plan is for personal, non-commercial use, and plan limits can change. |
+| go-webview2, go-wca, go-ole, golang.org/x/sys | Window, audio, Windows APIs | MIT, BSD-3-Clause |
+
 Included in this repository: [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB)
-(zlib, license in `assets/`). Go libraries: go-webview2, go-wca, go-ole (MIT) and golang.org/x/sys
-(BSD-3).
+(zlib, license in `assets/`).
 
 KeRemotePlay is not affiliated with any of these projects; their names are only used to say what
 is used.
@@ -347,7 +362,10 @@ is used.
 
 - **"winget not found"**: update *App Installer* from the Microsoft Store, or install the program by
   hand from the page that opens. The app notices the installation by itself.
-- **"Could not reach KeRemotePlay on the host"**: the app must be open on the host.
+- **"Could not reach KeRemotePlay on the host"**: the app must be open on the host, with Host
+  picked, and both of you need the same version.
+- **"Sunshine's ports are in use on this PC"** (friend's side): a Sunshine runs on your friend's PC
+  too. KeRemotePlay stops it if it may; otherwise close it by hand.
 - **Pairing timed out**: if the Moonlight window shows an error, close it and press **▶ Play**
   again.
 - **Coming from 0.8.x:** if the old controller order task is installed, the host screen shows
@@ -356,17 +374,17 @@ is used.
 
 ## Development
 
-Needs Go 1.24+. On Windows, `build.bat` runs the tests and builds `dist\KeRemotePlay.exe`. It also
-builds and tests on Linux/Mac (`go test ./...`); there the tools are looked up on PATH as
-`tailscale`, `moonlight` and `sunshine`, so fake tools can stand in for them.
+Needs Go 1.27+. On Windows, `build.bat` runs the tests and builds `dist\KeRemotePlay.exe`. It also
+builds and tests on Linux/Mac (`go test ./...`); there `moonlight` and `sunshine` are looked up on
+PATH, so fake tools can stand in for them. The tests use the OS network in place of Tailscale.
 
 | File | Purpose |
 |---|---|
 | `main.go`, `server.go`, `web/index.html` | App window (WebView2) and interface |
 | `actions.go` | Host/Client state, connecting and pairing flow |
-| `agent.go` | Pairing service on the host (Tailscale addresses only, with the secret) |
+| `tsnode.go` | Built-in Tailscale (tsnet): login, status, ping, and the Sunshine port bridges |
+| `agent.go` | Pairing service on the host (on the Tailscale node only, with the secret) |
 | `sunshine.go` | Sunshine API: password check, PIN approval (old and 2026.10+ API) |
-| `tailscale.go` | Status, ping (direct/relay), login |
 | `moonlight.go` | Moonlight CLI: pair / list / stream |
 | `setup.go` | winget installs, admin-only work (one UAC prompt) |
 | `invite.go` | Invite code |
@@ -383,6 +401,5 @@ builds and tests on Linux/Mac (`go test ./...`); there the tools are looked up o
 Things that might come later. These are ideas, not promises.
 
 - **Virtual display** matching the friend's screen resolution.
-- **Single exe:** Tailscale built into the app (tsnet), so there is no separate install or auth key step.
 - **Peer relay:** when the two PCs cannot connect directly, route the stream through a nearby PC
   or cheap server of your own instead of Tailscale's relay servers abroad.

@@ -30,13 +30,10 @@ func look(name string) string {
 	return p
 }
 
-func tailscaleExe() string { return look("tailscale") }
 func sunshineExe() string  { return look("sunshine") }
 func moonlightExe() string { return look("moonlight") }
 
 func sunshineConfFile() string { return os.Getenv("KRP_SUNSHINE_CONF") }
-
-func tailscaleLoginExtraArgs() []string { return nil }
 
 func wingetPath() string { return look("winget") }
 
@@ -66,7 +63,5 @@ func vigemInstalled() bool { return true }
 func detectAudio() AudioInfo {
 	return AudioInfo{Known: true, VirtualSink: "Steam Streaming Speakers", Steam: true}
 }
-
-func openTailscaleApp() error { return nil }
 
 func isElevatedProcess() bool { return os.Geteuid() == 0 }

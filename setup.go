@@ -26,7 +26,6 @@ type component struct {
 
 var components = map[string]component{
 	"sunshine":  {"Sunshine", "LizardByte.Sunshine", "https://github.com/LizardByte/Sunshine/releases/latest", sunshineExe},
-	"tailscale": {"Tailscale", "Tailscale.Tailscale", "https://tailscale.com/download/windows", tailscaleExe},
 	"moonlight": {"Moonlight", "MoonlightGameStreamingProject.Moonlight", "https://moonlight-stream.org/", moonlightExe},
 	"vigembus":  {"ViGEmBus", "ViGEm.ViGEmBus", "https://github.com/nefarius/ViGEmBus/releases/latest", vigemPath},
 }
@@ -121,7 +120,6 @@ type elevReq struct {
 	User     string   `json:"user,omitempty"`    // Sunshine credentials to set (empty = keep)
 	SunSvc   bool     `json:"sunSvc,omitempty"`  // one-time setup of Sunshine's service
 	SID      string   `json:"sid,omitempty"`     // the user who may start and stop it
-	TSUnatt  bool     `json:"tsUnatt,omitempty"` // host: keep Tailscale running without its tray app
 	Pass     string   `json:"pass,omitempty"`
 	Firewall bool     `json:"firewall,omitempty"`
 	Legacy   bool     `json:"legacy,omitempty"`
@@ -291,13 +289,6 @@ func runSetup(req elevReq, logl func(string, ...any)) error {
 			logl("%s", L("Sunshine servisi başlatılamadı; bilgisayarı yeniden başlatmak gerekebilir.", "Could not start the Sunshine service; a restart of the PC may be needed."))
 		}
 	}
-	if req.TSUnatt && tailscaleExe() != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		if _, err := runTS(ctx, "set", "--unattended=true"); err != nil {
-			logf("tailscale set --unattended: %v", err)
-		}
-		cancel()
-	}
 	if req.Firewall {
 		if err := addFirewallRule(run); err != nil {
 			logl(L("Güvenlik duvarı izni eklenemedi: %v", "Could not add the firewall rule: %v"), err)
@@ -339,51 +330,37 @@ func allowServiceControl(sid string) error {
 }
 
 const (
-	fwRuleName = "KeRemotePlay-Agent"
-	fwSunRule  = "KeRemotePlay-Sunshine"
-	tsRanges   = "100.64.0.0/10,fd7a:115c:a1e0::/48"
+	fwNodeRule = "KeRemotePlay-Tailscale"
+	// Rules of 0.9.2–0.9.7, which opened the pairing agent and Sunshine to the
+	// installed Tailscale's addresses. Nothing listens there any more.
+	fwOldAgentRule = "KeRemotePlay-Agent"
+	fwOldSunRule   = "KeRemotePlay-Sunshine"
 )
 
-// addFirewallRule opens, for Tailscale addresses only, the pairing agent's port
-// and Sunshine's ports. Sunshine's own rule exists only if its installer's
-// firewall option was picked, and an "allow" given at Windows' prompt usually
-// covers private networks only, which the Tailscale adapter may not be.
+// addFirewallRule lets Tailscale's direct (peer-to-peer) packets in on the
+// built-in node's fixed UDP ports. Without it the connection still works, but
+// through a relay server, which adds latency. The pairing service and Sunshine
+// need no rule: they are reached through the node, inside the app.
 func addFirewallRule(run func(time.Duration, string, ...string) error) error {
 	if !isWindows {
 		return nil
 	}
-	base := sunshineUIPort() - 1
-	for _, n := range []string{fwRuleName, fwSunRule} {
+	for _, n := range []string{fwNodeRule, fwOldAgentRule, fwOldSunRule} {
 		_ = run(30*time.Second, "netsh", "advfirewall", "firewall", "delete", "rule", "name="+n)
 	}
-	add := func(name, proto, ports string) error {
-		return run(30*time.Second, "netsh", "advfirewall", "firewall", "add", "rule", "name="+name,
-			"dir=in", "action=allow", "protocol="+proto, "localport="+ports, "remoteip="+tsRanges, "profile=any")
-	}
-	if err := add(fwRuleName, "TCP", fmt.Sprint(AgentPort)); err != nil {
-		return err
-	}
-	if err := add(fwSunRule, "TCP", fmt.Sprintf("%d,%d,%d,%d", base-5, base, base+1, base+21)); err != nil {
-		return err
-	}
-	return add(fwSunRule, "UDP", fmt.Sprintf("%d-%d", base+9, base+21))
+	return run(30*time.Second, "netsh", "advfirewall", "firewall", "add", "rule", "name="+fwNodeRule,
+		"dir=in", "action=allow", "protocol=UDP", fmt.Sprintf("localport=%d,%d", nodePortHost, nodePortClient), "profile=any")
 }
 
 func firewallRuleExists() bool {
 	if !isWindows {
 		return true
 	}
-	for _, n := range []string{fwRuleName, fwSunRule} {
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		c := exec.CommandContext(ctx, "netsh", "advfirewall", "firewall", "show", "rule", "name="+n)
-		hideCmd(c)
-		err := c.Run()
-		cancel()
-		if err != nil {
-			return false
-		}
-	}
-	return true
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	c := exec.CommandContext(ctx, "netsh", "advfirewall", "firewall", "show", "rule", "name="+fwNodeRule)
+	hideCmd(c)
+	return c.Run() == nil
 }
 
 // defaultGamepadConf: friends' controllers go through ViGEmBus and always appear

@@ -3,14 +3,16 @@ package main
 // One-button flows.
 //
 // Host: "Make an invite code" → installs what is missing and sets Sunshine up with a
-// single UAC prompt, logs into Tailscale in the browser (first time only), takes the
-// invite key straight from the clipboard (first time only) and puts the invite code
-// on the clipboard.
+// single UAC prompt, logs the built-in Tailscale in through the browser (first time
+// only), takes the invite key straight from the clipboard (first time only) and puts
+// the invite code on the clipboard.
 //
-// Client: paste the code → installs what is missing (single UAC prompt), joins the
-// host's network, pairs Moonlight and closes its pairing window by itself.
+// Client: paste the code → installs Moonlight if missing (single UAC prompt), joins
+// the host's network with the key in the code, pairs Moonlight and closes its pairing
+// window by itself.
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"sync"
@@ -43,7 +45,7 @@ func getHostPhase() string  { phaseMu.Lock(); defer phaseMu.Unlock(); return hos
 // hostSetupReq lists the admin-only work the host still needs.
 func hostSetupReq(withLegacy bool) elevReq {
 	r := elevReq{Action: "setup", SID: currentUserSID()}
-	for _, k := range []string{"sunshine", "tailscale", "vigembus"} {
+	for _, k := range []string{"sunshine", "vigembus"} {
 		if components[k].Find() == "" {
 			r.Install = append(r.Install, k)
 		}
@@ -67,19 +69,18 @@ func hostSetupReq(withLegacy bool) elevReq {
 	return r
 }
 
+// hostReady: an invite can be given out. The firewall rule is not required:
+// without it Tailscale still connects, only through a relay.
 func hostReady(v HostView) bool {
-	return v.SunCreds == "ok" && v.TS.Running() && v.AuthKeySet && v.Firewall
+	return v.SunCreds == "ok" && v.TS.Running && v.AuthKeySet && v.Agent.Running && v.Bridge
 }
 
 func startHost() {
-	startAgent()
 	startRelay()
 	startSessionWatch()
 }
 
 func startHostPrepare() error { return runJob(L("Hazırlanıyor", "Getting ready"), hostPrepare) }
-
-var errTSNoStart = newErr("Tailscale servisi başlamadı. Bilgisayarı yeniden başlatıp tekrar dene", "the Tailscale service did not start. Restart the PC and try again")
 
 // hostPrepare takes the host from nothing to a ready invite code.
 func hostPrepare(j *Job) (err error) {
@@ -93,8 +94,6 @@ func hostPrepare(j *Job) (err error) {
 	hostStartSunshine()
 	req := hostSetupReq(true)
 	if !req.empty() {
-		// Piggybacks on the prompt that is shown anyway.
-		req.TSUnatt = true
 		if len(req.Install) > 0 {
 			names := make([]string, len(req.Install))
 			for i, k := range req.Install {
@@ -134,21 +133,19 @@ func hostPrepare(j *Job) (err error) {
 		connReset()
 	}
 
+	// Tailscale inside the app: the first time it asks for a browser login.
 	setHostPhase("login")
-	if !waitFor(func() bool { s := tsStatusFresh(); return s.Installed && s.BackendState != "" }, 60*time.Second) {
-		return errTSNoStart
+	j.Logf("%s", L("Tailscale bağlanıyor...", "Connecting Tailscale..."))
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	defer cancel()
+	st, err := nodeStart(ctx, "host", "", func(url string) {
+		j.Logf("%s", L("Tarayıcıda Tailscale açılıyor: Google, Microsoft ya da GitHub hesabınla giriş yap (sadece ilk seferde).",
+			"Opening Tailscale in the browser: log in with your Google, Microsoft or GitHub account (first time only)."))
+		_ = openURL(url)
+	})
+	if err != nil {
+		return err
 	}
-	tsEnsureStarted(j)
-	tsRemember()
-	hostEnsureTailnet(j)
-	tsUp()
-	if !tsStatusFresh().Running() {
-		j.Logf("%s", L("Tarayıcıda Tailscale açılıyor: Google, Microsoft ya da GitHub hesabınla giriş yap (sadece ilk seferde).", "Opening Tailscale in the browser: log in with your Google, Microsoft or GitHub account (first time only)."))
-		if err := tsInteractiveLogin(j); err != nil {
-			return err
-		}
-	}
-	st := tsStatusFresh()
 	if c := getConfig().Host; c.Tailnet != "" && st.Tailnet != "" && st.Tailnet != c.Tailnet {
 		// The key belongs to the other network; invites need one from this one.
 		logf(L("Tailscale ağı değişti (%s → %s); yeni anahtar gerekiyor", "Tailscale network changed (%s → %s); a new key is needed"), c.Tailnet, st.Tailnet)
@@ -156,6 +153,12 @@ func hostPrepare(j *Job) (err error) {
 	}
 	if st.Tailnet != "" {
 		withConfig(func(c *Config) { c.Host.Tailnet = st.Tailnet })
+	}
+
+	// Friends reach the pairing service and Sunshine only through the node.
+	startAgent()
+	if err := hostBridgeUp(); err != nil {
+		return err
 	}
 
 	if getConfig().Host.AuthKey == "" {
@@ -171,28 +174,6 @@ func hostPrepare(j *Job) (err error) {
 		}
 	}
 	return nil
-}
-
-// hostEnsureTailnet switches Tailscale back to the host's network when another
-// profile became active (invites would otherwise carry the wrong address).
-func hostEnsureTailnet(j *Job) {
-	want := getConfig().Host.Tailnet
-	if want == "" || tsStatusFresh().Tailnet == want {
-		return
-	}
-	for _, p := range tsProfiles() {
-		if p.Tailnet != want || p.Current {
-			continue
-		}
-		j.Logf("%s", L("Tailscale KeRemotePlay ağına geçiriliyor...", "Switching Tailscale to the KeRemotePlay network..."))
-		if err := tsSwitch(p.ID); err != nil {
-			logf("tailscale switch %s: %v", p.ID, err)
-			return
-		}
-		tsUp()
-		waitFor(func() bool { return tsStatusFresh().Running() }, 15*time.Second)
-		return
-	}
 }
 
 // hostStartSunshine starts Sunshine's service if the app is allowed to; if not,
@@ -281,24 +262,16 @@ func findInvite(s string) string {
 
 // ---- client --------------------------------------------------------------
 
-// clientInstall installs Moonlight and Tailscale if missing (one UAC prompt).
+// clientInstall installs Moonlight if missing and adds the firewall rule for
+// Tailscale's direct connections (one UAC prompt, only when something is missing).
 func clientInstall(j *Job) error {
 	req := elevReq{Action: "setup"}
-	for _, k := range []string{"moonlight", "tailscale"} {
-		if components[k].Find() == "" {
-			req.Install = append(req.Install, k)
-		}
+	if components["moonlight"].Find() == "" {
+		req.Install = append(req.Install, "moonlight")
 	}
+	req.Firewall = !firewallRuleExists()
 	if req.empty() {
 		return nil
 	}
-	if err := elevate(j, req); err != nil {
-		return err
-	}
-	tsInvalidate()
-	j.Logf("%s", L("Tailscale servisi bekleniyor...", "Waiting for the Tailscale service..."))
-	if !waitFor(func() bool { s := tsStatusFresh(); return s.Installed && s.BackendState != "" }, 60*time.Second) {
-		return errTSNoStart
-	}
-	return nil
+	return elevate(j, req)
 }

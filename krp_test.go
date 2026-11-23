@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,6 +22,8 @@ import (
 func TestMain(m *testing.M) {
 	os.Setenv("KRP_LANG", "tr")
 	setLang("tr")
+	// No Tailscale node in tests: the agent, bridges and HTTP calls use the OS network.
+	netOver = osNet{}
 	os.Exit(m.Run())
 }
 
@@ -63,27 +67,6 @@ func TestInviteRoundTrip(t *testing.T) {
 	}
 }
 
-func TestParsePing(t *testing.T) {
-	derp := "pong from test-pc (100.64.1.2) via DERP(fra) in 61ms\n"
-	direct := derp + "pong from test-pc (100.64.1.2, 41641) via 88.230.1.2:41641 in 14ms\n"
-	r := parsePing(direct)
-	if !r.OK || !r.Direct || r.Ms != 14 || r.Kind != "direct" {
-		t.Fatalf("%+v", r)
-	}
-	r = parsePing(derp + "direct connection not established\n")
-	if !r.OK || r.Direct || r.Kind != "derp" || r.Ms != 61 || r.Via != "DERP(fra)" {
-		t.Fatalf("%+v", r)
-	}
-	r = parsePing("pong from x (100.64.1.2) via peer-relay(100.70.1.1:7777:vni:3) in 9.4ms\n")
-	if r.Kind != "peer-relay" || r.Ms != 9 {
-		t.Fatalf("%+v", r)
-	}
-	r = parsePing("timeout waiting for ping reply\n")
-	if r.OK || r.Error == "" {
-		t.Fatalf("%+v", r)
-	}
-}
-
 func TestParseAppCSV(t *testing.T) {
 	out := "Establishing connection to PC...\nLoading app list...\nName, ID, HDR Support, App Collection Game, Hidden, Direct Launch, Boxart URL\n" +
 		"\"Desktop\",881448767,false,false,false,false,\"\"\n" +
@@ -95,26 +78,6 @@ func TestParseAppCSV(t *testing.T) {
 	}
 	if parseAppCSV("Computer X has not been paired") != nil {
 		t.Fatal("expected nil")
-	}
-}
-
-func TestParseTSStatus(t *testing.T) {
-	js := `{"BackendState":"Running","Self":{"HostName":"test-pc","TailscaleIPs":["fd7a:115c:a1e0::1","100.64.0.1"]},
-	"CurrentTailnet":{"Name":"host@example.com"},
-	"Peer":{"nodekey:1":{"HostName":"berk-pc","TailscaleIPs":["100.64.0.2"],"Online":true,"CurAddr":"1.2.3.4:41641","Relay":"fra"}}}`
-	s, err := parseTSStatus([]byte(js))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !s.Running() || s.SelfIP != "100.64.0.1" || s.Tailnet != "host@example.com" {
-		t.Fatalf("%+v", s)
-	}
-	p, ok := s.Peer("100.64.0.2")
-	if !ok || !p.Online || p.HostName != "berk-pc" {
-		t.Fatalf("%+v", p)
-	}
-	if _, err := parseTSStatus([]byte("failed to connect to local tailscaled")); err == nil {
-		t.Fatal("expected error")
 	}
 }
 
@@ -586,17 +549,6 @@ func TestElevReqEmpty(t *testing.T) {
 	}
 }
 
-func TestParseTSProfiles(t *testing.T) {
-	out := "ID    Tailnet                  Account\r\n9747  me@gmail.com             me@gmail.com\r\n6458  friend@gmail.com         KeRemotePlay*\r\n"
-	ps := parseTSProfiles(out)
-	if len(ps) != 2 || ps[0].ID != "9747" || ps[0].Current || ps[1].Tailnet != "friend@gmail.com" || !ps[1].Current {
-		t.Fatalf("%+v", ps)
-	}
-	if parseTSProfiles("") != nil {
-		t.Fatal("expected none")
-	}
-}
-
 func TestInviteTailnet(t *testing.T) {
 	code := encodeInvite(Invite{Key: "tskey-auth-abc123456789", IP: "100.64.0.1", Name: "PC", Secret: "s", Port: AgentPort, Tailnet: "friend@gmail.com"})
 	inv, err := decodeInvite(code)
@@ -865,7 +817,13 @@ func TestServiceNeedsSetup(t *testing.T) {
 func TestAgentPortClosesAndReopens(t *testing.T) {
 	t.Setenv("KRP_DATA_DIR", t.TempDir())
 	loadConfig()
-	open := func() bool { return tcpOpen("127.0.0.1", AgentPort) }
+	open := func() bool {
+		c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", fmt.Sprint(AgentPort)), time.Second)
+		if err == nil {
+			c.Close()
+		}
+		return err == nil
+	}
 	if open() {
 		t.Skip("port in use")
 	}
@@ -882,4 +840,111 @@ func TestAgentPortClosesAndReopens(t *testing.T) {
 		t.Fatal("did not come back")
 	}
 	stopAgent()
+}
+
+// shiftNet stands in for the Tailscale node in tests: the host side of the
+// "tailnet" lives on 127.0.0.1 at port+1000.
+type shiftNet struct{}
+
+func (shiftNet) addr(a string) string {
+	_, p, _ := net.SplitHostPort(a)
+	n, _ := strconv.Atoi(p)
+	return net.JoinHostPort("127.0.0.1", strconv.Itoa(n+1000))
+}
+func (s shiftNet) Dial(ctx context.Context, network, a string) (net.Conn, error) {
+	var d net.Dialer
+	return d.DialContext(ctx, network, s.addr(a))
+}
+func (s shiftNet) Listen(network, a string) (net.Listener, error) { return net.Listen(network, s.addr(a)) }
+func (s shiftNet) ListenPacket(network, a string) (net.PacketConn, error) {
+	return net.ListenPacket(network, s.addr(a))
+}
+
+// Moonlight → client bridge (127.0.0.1) → "tailnet" → host bridge → Sunshine,
+// for TCP (pairing, RTSP) and UDP (video, audio, control).
+func TestBridges(t *testing.T) {
+	const base = 51989
+	sun := "127.0.0.2" // the fake Sunshine; the client bridge holds 127.0.0.1
+	for _, o := range sunTCPOffsets {
+		ln, err := net.Listen("tcp", net.JoinHostPort(sun, strconv.Itoa(base+o)))
+		if err != nil {
+			t.Skipf("cannot listen on %s: %v", sun, err)
+		}
+		defer ln.Close()
+		go func() {
+			for {
+				c, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				go func() { defer c.Close(); _, _ = io.Copy(c, c) }()
+			}
+		}()
+	}
+	for _, o := range sunUDPOffsets {
+		pc, err := net.ListenPacket("udp", net.JoinHostPort(sun, strconv.Itoa(base+o)))
+		if err != nil {
+			t.Skip(err)
+		}
+		defer pc.Close()
+		go func() {
+			b := make([]byte, 2048)
+			for {
+				n, a, err := pc.ReadFrom(b)
+				if err != nil {
+					return
+				}
+				_, _ = pc.WriteTo(b[:n], a)
+			}
+		}()
+	}
+	hb, err := startHostBridge(shiftNet{}, "127.0.0.1", base, sun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hb.Close()
+	cb, err := startClientBridge(shiftNet{}, "127.0.0.1", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cb.Close()
+	if _, err := startClientBridge(shiftNet{}, "127.0.0.1", base); !errors.Is(err, errPortsTaken) {
+		t.Fatalf("second client bridge: %v", err)
+	}
+
+	for _, o := range sunTCPOffsets {
+		c, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(base+o)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		msg := fmt.Sprintf("tcp %d", o)
+		_, _ = c.Write([]byte(msg))
+		_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+		b := make([]byte, 64)
+		n, err := io.ReadAtLeast(c, b, len(msg))
+		c.Close()
+		if err != nil || string(b[:n]) != msg {
+			t.Fatalf("tcp +%d: %q %v", o, b[:n], err)
+		}
+	}
+	for _, o := range sunUDPOffsets {
+		c, err := net.Dial("udp", net.JoinHostPort("127.0.0.1", strconv.Itoa(base+o)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 3; i++ { // the same flow keeps working
+			msg := fmt.Sprintf("udp %d #%d", o, i)
+			_, _ = c.Write([]byte(msg))
+			_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+			b := make([]byte, 64)
+			n, err := c.Read(b)
+			if err != nil || string(b[:n]) != msg {
+				t.Fatalf("udp +%d: %q %v", o, b[:n], err)
+			}
+		}
+		c.Close()
+	}
+	if mlHost(47989) != "127.0.0.1" || mlHost(0) != "127.0.0.1" || mlHost(base) != "127.0.0.1:51989" {
+		t.Fatal("mlHost")
+	}
 }

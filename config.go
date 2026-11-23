@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const appVersion = "0.9.7"
+const appVersion = "0.9.8"
 
 // AgentPort is the TCP port the host-side pairing agent listens on (Tailscale only).
 const AgentPort = 47900
@@ -45,6 +45,7 @@ type ClientConfig struct {
 	Apps      []string     `json:"-"`
 	HostDisp  *DisplayInfo `json:"-"`
 	Notice    string       `json:"-"` // why the app went back to asking for a code
+	SunBase   int          `json:"-"` // host Sunshine's base port; the client bridge mirrors it
 
 	Stream StreamSettings `json:"stream"`
 	Speed  *SpeedResult   `json:"speed,omitempty"`

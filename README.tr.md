@@ -2,37 +2,45 @@
 
 [English](README.md) · **Türkçe**
 
-Sunshine + Tailscale + Moonlight üçlüsünü tek bir küçük uygulamadan kuran ve yöneten araç.
-Yayın motoru Sunshine/Moonlight olarak kalıyor. KeRemotePlay kurulumu, ağı, eşleştirmeyi ve
-"neden takılıyor?" sorusunun cevabını üstleniyor.
+Sunshine + Moonlight'ı kuran ve iki bilgisayarı programın içine gömülü özel bir ağla (Tailscale)
+birbirine bağlayan küçük bir Windows uygulaması. Yayın motoru Sunshine/Moonlight olarak kalıyor.
+KeRemotePlay kurulumu, ağı, eşleştirmeyi ve "neden takılıyor?" sorusunun cevabını üstleniyor.
 
 Program Türkçe ve İngilizce. İlk açılışta Windows'un diline göre başlar; sağ üstteki
 **EN / TR** düğmesiyle değiştirilir ve seçim hatırlanır.
 
-> **Sürüm 0.9.7 (beta).** Bir arkadaş grubu için yazıldı ve öyle kullanılıyor. Kullanmadan önce
+> **Sürüm 0.9.8 (beta).** Bir arkadaş grubu için yazıldı ve öyle kullanılıyor. Kullanmadan önce
 > **[Güvenlik ve bilinen sınırlar](#güvenlik-ve-bilinen-sınırlar)** bölümünü oku: bağlantı kodu
 > Tailscale ağına giriş anahtarı taşır, arkadaşın ekranını görür ve klavyeni kullanabilir.
 > Bir şey takılırsa `%APPDATA%\KeRemotePlay\krp.log` kaydına bak.
+>
+> **0.9.8'de ağ değişti:** Tailscale artık ayrıca kurulmuyor, KeRemotePlay'in içinde çalışıyor.
+> İkinizin de 0.9.8 kullanması gerekiyor (ya da ikinizin de eski sürüm).
 
 ## Nasıl çalışıyor
 
 ```
- Arkadaşın PC'si (Client)                         Senin PC'n (Host)
- ┌──────────────────────┐   Tailscale (WireGuard)  ┌──────────────────────┐
- │ KeRemotePlay         │ ◀──────────────────────▶ │ KeRemotePlay         │
- │  └ Moonlight         │   doğrudan P2P, olmazsa  │  ├ Sunshine (yayın)  │
- │                      │   relay                  │  └ Eşleştirme servisi│
- └──────────────────────┘                          │     (port 47900)     │
-                                                   └──────────────────────┘
+ Arkadaşın PC'si (Client)                              Senin PC'n (Host)
+ ┌────────────────────────┐  Tailscale (WireGuard),  ┌──────────────────────────┐
+ │ KeRemotePlay           │  programın içinde        │ KeRemotePlay             │
+ │  ├ Tailscale (gömülü)  │ ◀──────────────────────▶ │  ├ Tailscale (gömülü)    │
+ │  └ köprü, 127.0.0.1    │  doğrudan P2P, olmazsa   │  ├ köprü → Sunshine      │
+ │     ▲                  │  relay                   │  └ eşleştirme servisi    │
+ │  Moonlight             │                          │  Sunshine (yayın)        │
+ └────────────────────────┘                          └──────────────────────────┘
 ```
 
 1. Host, Tailscale'e bir kez kendi (ücretsiz) hesabıyla giriş yapar ve bir **auth key** üretir.
 2. Program her açıldığında sorar: Host mu, Client mı? Host'a basınca gereken servisler arkada
    açılır ve yeni bir **bağlantı kodu** (`KRP1-…`) üretilir. Kod kaydedilmez, her seferinde değişir.
-3. Arkadaşın kodu yapıştırır. Uygulama onu host'un Tailscale ağına sokar ve host'a sorar:
-   *"arkadas-pc bilgisayarınıza bağlanmak istiyor. İzin verilsin mi?"*
+3. Arkadaşın kodu yapıştırır. Onun KeRemotePlay'i koddaki anahtarla host'un Tailscale ağına katılır
+   ve host'a sorar: *"arkadas-pc bilgisayarınıza bağlanmak istiyor. İzin verilsin mi?"*
 4. Host **Evet** derse Moonlight rastgele bir PIN'le eşleştirilir. **Kimse PIN yazmaz.**
 5. Sonrası sadece **▶ Oyna**. Oturum bitince eşleşme silinir; yeni bağlantı yine izin ister.
+
+Ağa bilgisayarın tamamı değil, sadece KeRemotePlay programı katılır. Moonlight `127.0.0.1`
+üzerindeki küçük bir köprüye bağlanır; köprü yayını gömülü Tailscale üzerinden host'un
+Sunshine'ına taşır.
 
 ## Kullanım
 
@@ -40,9 +48,9 @@ Program Türkçe ve İngilizce. İlk açılışta Windows'un diline göre başla
 **Host** mu **Client** mı olacağını sorar.
 
 **Oyunun çalıştığı PC (sen):** **Host**'a bas.
-1. Eksik programlar (Sunshine, Tailscale, kol sürücüsü ViGEmBus) indirilip kurulur, Sunshine
-   ayarlanır, güvenlik duvarı izni eklenir. Hepsi için Windows **bir kez** izin sorar.
-2. *İlk sefer:* Tarayıcıda Tailscale açılır; Google/Microsoft/GitHub ile giriş yap.
+1. Eksik programlar (Sunshine, kol sürücüsü ViGEmBus) indirilip kurulur, Sunshine ayarlanır,
+   güvenlik duvarı izni eklenir. Hepsi için Windows **bir kez** izin sorar.
+2. *İlk sefer:* Tarayıcıda Tailscale girişi açılır; Google/Microsoft/GitHub ile giriş yap.
 3. *İlk sefer:* Tailscale anahtar sayfası açılır: **Generate auth key…** → **Reusable** →
    **Generate key** → **Copy**. KeRemotePlay anahtarı panodan kendisi alır.
 4. Bağlantı kodu hazır ve **panoya kopyalanmış** olur. Arkadaşına yapıştırıp gönder.
@@ -50,8 +58,9 @@ Program Türkçe ve İngilizce. İlk açılışta Windows'un diline göre başla
 Sonraki açılışlarda kurulum adımları atlanır, ama kod her seferinde yenidir.
 
 **Arkadaşın:** KeRemotePlay'i açar, **Client**'a basar, kodu yapıştırır (kod panodaysa kendiliğinden
-gelir) → **Bağlan**. Moonlight ve Tailscale gerekiyorsa kurulur (Windows bir kez izin sorar), host'un
-ağına girilir ve host'a izin sorulur. Sonra **▶ Oyna**. Tailscale hesabı açması gerekmez.
+gelir) → **Bağlan**. Moonlight gerekiyorsa kurulur (Windows bir kez izin sorar), host'un ağına
+girilir ve host'a izin sorulur. Sonra **▶ Oyna**. Arkadaşının Tailscale hesabı açması ya da
+Tailscale kurması gerekmez.
 
 Host'ta soru 60 saniye açık kalır; pencere öne çıkar, görev çubuğunda yanıp söner ve ses çalar.
 **Hayır** denirse aynı bilgisayar 30 saniye yeniden soramaz.
@@ -70,10 +79,11 @@ Host'ta KeRemotePlay oyun boyunca açık kalmalı.
 Servisler sadece Host ya da Client ekranındayken açık kalır. **Başa dön**'e basınca ya da program
 kapanınca:
 
-- **Host:** oturum biter, eşleştirme portu (47900) kapanır, Sunshine durur.
-- **Client:** Moonlight yayını kapanır.
-- **İkisinde de Tailscale:** Önceden başka bir ağdaysan o ağa döner; değilse bağlantısı kesilir.
-  Tailscale'in kendisi kurulu kalır, sadece bağlantısı kapanır.
+- **Host:** oturum biter, eşleştirme servisi ve köprü kapanır, Sunshine durur.
+- **Client:** Moonlight yayını ve köprü kapanır.
+- **İkisinde de Tailscale:** Gömülü bağlantı programla birlikte kapanır. Senin kendi kurduğun bir
+  Tailscale'e hiç dokunulmaz. Arkadaşının cihazı, çevrim dışı kaldıktan bir süre sonra senin
+  Tailscale ağından kendiliğinden silinir.
 
 Sunshine artık Windows'la birlikte açılmaz. Bunun için ilk Host'ta Windows bir kez izin sorar;
 sonraki açılıp kapanmalarda sormaz.
@@ -81,7 +91,8 @@ sonraki açılıp kapanmalarda sormaz.
 **Dikkat:** Host'a basıldığında bu bilgisayardaki Sunshine'ın **bütün** eşleşmeleri silinir;
 Moonlight'la elle eşleştirdiğin başka cihazlar varsa onlar da.
 
-Windows Güvenlik Duvarı ayrıca "erişime izin verilsin mi?" diye sorarsa **İzin ver** de.
+Windows Güvenlik Duvarı KeRemotePlay'in iletişim kurmasına izin verilsin mi diye sorarsa
+**İzin ver** de. Vermezsen bağlantı yine çalışır ama aracı sunucudan geçer, gecikme artar.
 
 ### Yayın ayarları: çözünürlük, FPS, bitrate
 
@@ -202,15 +213,16 @@ geçerli olduğu sürece **Tailscale ağına katılabilir**:
 
 - Her Host açılışında koddaki gizli anahtar değişir ve her bağlantı senin iznini ister. Yani eski
   kodla kimse habersizce **oyuna** bağlanamaz.
-- Ama auth key aynı kalır (Reusable). Eski kodu bilen biri yine de **ağına** girebilir ve
-  varsayılan Tailscale ayarıyla ağındaki **diğer cihazlara** (NAS, öbür PC'ler, yazıcı) ulaşabilir.
+- Ama auth key aynı kalır (Reusable). Eski kodu bilen biri anahtarı normal bir Tailscale
+  uygulamasında kullanıp **ağına** girebilir ve varsayılan Tailscale ayarıyla ağındaki **diğer
+  cihazlara** (NAS, öbür PC'ler, yazıcı) ulaşabilir.
 - Kodu sadece güvendiğin kişiye, özelden gönder. Herkese açık kanala yapıştırma.
 
 Bunu önlemenin iki yolu var. Birini seçmen **şiddetle önerilir**:
 
 1. **KeRemotePlay için ayrı bir Tailscale hesabı aç (en basiti).** Örneğin ayrı bir Google ya da
-   GitHub hesabıyla. O ağda oyun bilgisayarından başka bir şey olmaz. Kendi Tailscale ağın varsa
-   KeRemotePlay onu bozmaz: Host ekranından çıkınca önceki ağına geri döner.
+   GitHub hesabıyla. O ağda oyun bilgisayarından başka bir şey olmaz. KeRemotePlay'in gömülü
+   Tailscale'inin kendi girişi var; senin kurduğun bir Tailscale'e hiç dokunmaz.
 2. **Güvenli mod:** Kendi ağını kullanacaksan aşağıdaki ACL ile arkadaş cihazlarının sadece
    oyun portlarına erişmesini sağla.
 
@@ -229,17 +241,17 @@ Kod yanlış ellere geçtiyse: Tailscale admin → **Settings → Keys**'ten ana
 
 İlk Host ve Client kurulumunda Windows bir kez izin sorar. O izinle:
 
-- winget ile **Sunshine, Tailscale, ViGEmBus** (host) ve **Moonlight, Tailscale** (client) kurulur.
+- winget ile **Sunshine, ViGEmBus** (host) ve **Moonlight** (client) kurulur. Tailscale kurulmaz;
+  KeRemotePlay'in bir parçası.
 - **Sunshine ayarları** değişir (`sunshine.conf`: kol sürücüsü `vigembus`, kol tipi `x360`)
   ve Sunshine web arayüzü için kullanıcı adı/şifre atanır.
 - **Sunshine servisi "elle başlat"** yapılır ve senin kullanıcına başlatma/durdurma izni verilir.
   Sunshine artık **Windows'la birlikte açılmaz**, sadece Host ekranındayken çalışır. Sunshine'ı
   başka amaçla hep açık kullanıyorsan bunu bil.
-- **Tailscale** host'ta "unattended" moda alınır (oturum kapalıyken de bağlı kalabilsin diye).
-- **Güvenlik Duvarı**'na eşleştirme servisi ve Sunshine portları için iki gelen trafik kuralı
-  eklenir. İkisi de **sadece Tailscale adreslerine** (100.64.0.0/10) açıktır. Ama Sunshine'ın
-  kendi kurulumu da "Sunshine" adında, **her ağa açık** kurallar eklemiş olabilir; aşağıda
-  *Ağda açık olanlar*'a bak.
+- **Güvenlik Duvarı**'na "KeRemotePlay-Tailscale" adında tek bir gelen trafik kuralı eklenir:
+  gömülü Tailscale'in doğrudan bağlantı kurduğu UDP 41645 ve 41646 portları. Bu kural olmadan
+  bağlantı aracı sunucudan geçer. 0.9.7'ye kadarki sürümlerin kuralları ("KeRemotePlay-Agent",
+  "KeRemotePlay-Sunshine") silinir.
 
 ### Sunshine eşleşmelerin silinir
 
@@ -250,13 +262,15 @@ eşleştirmen gerekir.
 
 ### Ağda açık olanlar
 
-- **47900/TCP (eşleştirme servisi):** Sadece Host ekranındayken açık. Sadece Tailscale
-  adreslerinden ve koddaki gizli anahtarla cevap verir. Başa dönünce kapanır.
-- **Sunshine portları (47984–48010):** Sunshine açıkken. KeRemotePlay'in kendi kuralı bunları
-  sadece Tailscale ağına açar; Tailscale ağının içinde kimin erişeceğini ACL belirler (Güvenli mod).
-  **Ama** Sunshine'ın kurulumu genelde kendi "Sunshine" kurallarını ekler ve bunlar her ağa açıktır.
-  Bu yüzden Sunshine ev ağından ve **bağlı olduğun her VPN'den** de görünür (ZeroTier, Hamachi,
-  Radmin VPN, ikinci bir Tailscale ağı…).
+- **Tailscale ağında eşleştirme servisi (47900) ve Sunshine portları (47984–48010):** Sadece Host
+  ekranındayken. Bunlar sadece KeRemotePlay'in gömülü Tailscale'inin içinde var, bilgisayarının
+  kendi ağ kartlarında yok. Eşleştirme servisi sadece koddaki gizli anahtarı taşıyan isteklere
+  cevap verir; Tailscale ağında onlara kimin ulaşabileceğini ACL belirler (Güvenli mod).
+- **Arkadaşının bilgisayarında:** Oynarken sadece `127.0.0.1`'de, Moonlight için bir köprü
+  dinler. Onun bilgisayarı senin ağına katılmaz; sadece KeRemotePlay katılır.
+- **Ama Sunshine'ın kendisi**, açıkken bilgisayarının bütün ağlarında dinler ve kurulumu genelde
+  her ağa açık "Sunshine" güvenlik duvarı kuralları ekler. Bu yüzden Sunshine ev ağından ve
+  **bağlı olduğun her VPN'den** de görünür (ZeroTier, Hamachi, Radmin VPN…).
   - Yayın açabilen sadece senin eşleştirdiğin Moonlight'tır; KeRemotePlay her Host açılışında ve
     oturum sonunda bütün eşleşmeleri siler. Ama hâlâ eşleşmiş bir Moonlight, mesela oturum
     sırasında, sana KeRemotePlay dışındaki bu ağlardan da ulaşabilir.
@@ -264,30 +278,35 @@ eşleştirmen gerekir.
     kapattığın bir VPN çoğu zaman Windows servisi olarak çalışmaya ve bağlı kalmaya devam eder.
   - Başka bir VPN kullanmıyorsan kaldır. Sunshine'ı da kısıtlamak istersen *Gelişmiş Güvenlik
     Özellikli Windows Defender Güvenlik Duvarı* → *Gelen Kuralları*'nda "Sunshine" adlı kuralları
-    devre dışı bırak (KeRemotePlay'in "KeRemotePlay-Sunshine" kuralları Tailscale'i çalışır tutar).
-- Program zorla kapatılırsa (Görev Yöneticisi, elektrik kesintisi) Sunshine ve Tailscale açık
-  kalabilir. KeRemotePlay bir sonraki açılışta kalmış Sunshine'ı kapatır.
+    devre dışı bırak. KeRemotePlay'in bunlara ihtiyacı yok: Sunshine'a bilgisayarın kendi
+    içinden (127.0.0.1) ulaşır.
+- Program zorla kapatılırsa (Görev Yöneticisi, elektrik kesintisi) Sunshine açık kalabilir.
+  KeRemotePlay bir sonraki açılışta kalmış Sunshine'ı kapatır. Gömülü Tailscale her zaman
+  programla birlikte kapanır.
 
 ### Diğer
 
-- **Arkadaşların cihazları senin Tailscale hesabında görünür.** Admin panelinden görüp silebilirsin.
-- **Auth key 90 gün sonra dolar.** Zaten bağlanmış arkadaşlar etkilenmez. Yeni arkadaş için
-  yeni anahtar üretip uygulamada **Davet anahtarını değiştir** ile güncelle.
-- **Cihaz anahtarı 180 gün sonra dolabilir.** O zaman arkadaşın yeniden bağlanmak zorunda kalır.
-  Bunun olmaması için Tailscale admin panelinde o cihaz için *Disable key expiry* seç
-  (Güvenli mod'da bu kendiliğinden olur).
+- **Arkadaşının cihazı oynarken senin Tailscale ağında görünür** (bilgisayarının adıyla, `krp-`
+  ile başlar). *Geçici (ephemeral)* bir cihazdır: Arkadaşın KeRemotePlay'i kapattıktan bir süre
+  sonra Tailscale onu kendiliğinden siler.
+- **Host'un kendi girişi** `%APPDATA%\KeRemotePlay\tsnet\host` klasöründe durur. Tailscale 180 gün
+  sonra yeniden giriş isteyebilir; bunun olmaması için Tailscale admin panelinde o cihaz için
+  *Disable key expiry* seç.
+- **Auth key 90 gün sonra dolar.** Yeni bağlantılar için yeni anahtar üretip uygulamada
+  **Davet anahtarını değiştir** ile güncelle.
 - Ayarlar `%APPDATA%\KeRemotePlay\config.json` dosyasında **düz metin** olarak durur
   (Sunshine şifresi ve auth key dahil). Bu dosyayı kimseyle paylaşma; kayıt dosyası
   (`krp.log`) gönderirken içine bakmak da iyi olur.
 - **Exe imzasız.** Windows SmartScreen "tanınmayan uygulama" diyebilir. Exe'yi sadece bu reponun
-  **Releases** sayfasından indir (GitHub Actions derler, SHA256 yanında durur) ya da kaynaktan kendin derle (aşağıda *Geliştirme*).
+  **Releases** sayfasından indir (GitHub Actions derler, SHA256 yanında durur) ya da kaynaktan
+  kendin derle (aşağıda *Geliştirme*).
 - Ücretsiz Tailscale planı ticari olmayan kullanım içindir.
 - Program sadece Windows için. MIT lisanslı, **hiçbir garanti verilmez** (bkz. [LICENSE](LICENSE)).
 
 ### Güvenli mod (arkadaşlar sadece oyuna erişsin)
 
-Tailscale admin → **Access controls** sayfasında şunu ekle. `100.x.y.z` yerine host'un
-Tailscale adresini yaz:
+Tailscale admin → **Access controls** sayfasında şunu ekle. `100.x.y.z` yerine host'un adresini
+yaz: **Machines** listesinde `krp-<bilgisayarının adı>` adlı cihaz.
 
 ```json
 {
@@ -300,24 +319,28 @@ Tailscale adresini yaz:
 ```
 
 Sonra auth key üretirken **Tags → tag:krp-friend** seç. Bu anahtarla katılan cihazlar sadece
-host'un oyun portlarına erişir ve anahtar süreleri dolmaz.
+host'un oyun portlarına erişir.
 
 ## Kullanılan yazılımlar
 
-KeRemotePlay bu programların hiçbirini kendi içinde taşımaz. Hepsi winget ile kendi resmi
-kaynağından kurulur ve kendi lisansıyla gelir. KeRemotePlay onları sadece komut satırından ya da
-kendi web API'lerinden çağırır.
+**Ayrıca kurulanlar:** winget ile, her biri kendi resmi kaynağından ve kendi lisansıyla kurulur.
+KeRemotePlay onları sadece komut satırından ya da kendi web API'lerinden çağırır.
 
 | Program | Ne için | Lisans / not |
 |---|---|---|
 | [Sunshine](https://github.com/LizardByte/Sunshine) | Host'ta yayın | GPL-3.0 |
 | [Moonlight](https://moonlight-stream.org/) | Client'ta yayını açar | GPL-3.0. Kol tanıma için Moonlight'ın kendi SDL kütüphanesi yüklenir (zlib). |
-| [Tailscale](https://tailscale.com/) | İki bilgisayar arasındaki özel ağ | İstemcinin çekirdeği açık kaynak (BSD-3). Hizmetin kendisi Tailscale'in şartlarına tabi; ücretsiz plan kişisel ve ticari olmayan kullanım içindir. Plan sınırları zamanla değişebilir. |
 | [ViGEmBus](https://github.com/nefarius/ViGEmBus) | Arkadaşın kolu host'ta Xbox kolu olarak görünsün | BSD-3. Proje **emekliye ayrıldı**, artık güncellenmiyor. Şimdilik çalışıyor; ileride bir Windows güncellemesi bozarsa düzeltme gelmeyebilir. |
 
+**Exe'nin içinde olanlar:**
+
+| Kütüphane | Ne için | Lisans / not |
+|---|---|---|
+| [Tailscale](https://github.com/tailscale/tailscale) (`tsnet`) ve bağımlılıkları (wireguard-go, gVisor ve diğerleri) | İki bilgisayar arasındaki özel ağ | BSD-3-Clause, MIT, Apache-2.0. Lisansların tam listesi her release'te `THIRD_PARTY_NOTICES.txt` olarak gelir. Tailscale *hizmeti* Tailscale'in şartlarına tabi; ücretsiz plan kişisel ve ticari olmayan kullanım içindir, plan sınırları zamanla değişebilir. |
+| go-webview2, go-wca, go-ole, golang.org/x/sys | Pencere, ses, Windows API'leri | MIT, BSD-3-Clause |
+
 Repoya dahil olanlar: [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB)
-(zlib, lisansı `assets/` içinde). Go kütüphaneleri: go-webview2, go-wca, go-ole (MIT) ve
-golang.org/x/sys (BSD-3).
+(zlib, lisansı `assets/` içinde).
 
 KeRemotePlay bu projelerin hiçbiriyle bağlantılı değildir; adları sadece neyin kullanıldığını
 anlatmak için geçer.
@@ -326,7 +349,10 @@ anlatmak için geçer.
 
 - **"winget bulunamadı"**: Microsoft Store'dan *Uygulama Yükleyici*'yi (App Installer)
   güncelle ya da açılan sayfadan programı elle kur. Uygulama kurulumu kendisi algılar.
-- **"Host'taki KeRemotePlay'e ulaşılamadı"**: Host'ta uygulama açık olmalı.
+- **"Host'taki KeRemotePlay'e ulaşılamadı"**: Host'ta uygulama açık ve Host seçili olmalı;
+  ikinizin sürümü de aynı olmalı.
+- **"Bu bilgisayarda Sunshine'ın portları dolu"** (arkadaşın tarafı): Arkadaşının bilgisayarında
+  da Sunshine çalışıyor. KeRemotePlay izni varsa onu kendisi kapatır; yoksa elle kapat.
 - **Eşleştirme zaman aşımı**: Moonlight penceresi hata gösterdiyse kapat ve tekrar **▶ Oyna**'ya bas.
 - **0.8.x'ten geçenler:** Eski kol sıralama görevi kuruluysa host ekranında "Kaldır" çıkar; bir kez
   izin ister, kapalı kalmış kol varsa onu da açar.
@@ -334,17 +360,18 @@ anlatmak için geçer.
 
 ## Geliştirme
 
-Gereken: Go 1.24+. Windows'ta `build.bat` testleri çalıştırıp `dist\KeRemotePlay.exe`'yi üretir.
-Linux/Mac'te de derlenip test edilebilir (`go test ./...`); orada araçlar PATH'teki
-`tailscale`, `moonlight`, `sunshine` adlarıyla aranır, böylece sahte araçlarla deneme yapılabilir.
+Gereken: Go 1.27+. Windows'ta `build.bat` testleri çalıştırıp `dist\KeRemotePlay.exe`'yi üretir.
+Linux/Mac'te de derlenip test edilebilir (`go test ./...`); orada `moonlight` ve `sunshine`
+PATH'te aranır, böylece sahte araçlarla deneme yapılabilir. Testler Tailscale yerine işletim
+sisteminin ağını kullanır.
 
 | Dosya | Görevi |
 |---|---|
 | `main.go`, `server.go`, `web/index.html` | Uygulama penceresi (WebView2) ve arayüz |
 | `actions.go` | Host/Client durumu, bağlanma ve eşleştirme akışı |
-| `agent.go` | Host'taki eşleştirme servisi (yalnız Tailscale adreslerinden, gizli anahtarla) |
+| `tsnode.go` | Gömülü Tailscale (tsnet): giriş, durum, ping ve Sunshine port köprüleri |
+| `agent.go` | Host'taki eşleştirme servisi (sadece Tailscale node'unda, gizli anahtarla) |
 | `sunshine.go` | Sunshine API: şifre kontrolü, PIN onayı (eski ve 2026.10+ API) |
-| `tailscale.go` | Durum, ping (doğrudan/relay), giriş |
 | `moonlight.go` | Moonlight CLI: pair / list / stream |
 | `setup.go` | winget kurulumları, yönetici gerektiren işler (tek UAC) |
 | `invite.go` | Davet kodu |
@@ -361,6 +388,5 @@ Linux/Mac'te de derlenip test edilebilir (`go test ./...`); orada araçlar PATH'
 İleride gelebilecek şeyler. Bunlar fikir, söz değil.
 
 - **Sanal ekran:** arkadaşın ekran çözünürlüğüne uyan bir ekran.
-- **Tek exe:** Tailscale uygulamanın içine gömülür (tsnet); ayrı kurulum ve auth key adımı kalkar.
 - **Peer relay:** iki bilgisayar doğrudan bağlanamadığında yayın, Tailscale'in yurtdışındaki
   sunucuları yerine yakındaki kendi PC'nden ya da ucuz bir sunucudan geçer.

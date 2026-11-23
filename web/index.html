@@ -207,7 +207,7 @@ function viewStart(){
       <div style="margin-top:14px"><button class="btn primary big wide" ${dis()} onclick="act('set-mode',{mode:'host'})">${L('Host · Oyunu ben açıyorum', 'Host · I run the game')}</button></div>
       <div style="margin-top:10px"><button class="btn big wide" ${dis()} onclick="act('set-mode',{mode:'client'})">${L('Client · Arkadaşıma bağlanıyorum', 'Client · I connect to a friend')}</button></div>
     </div>
-    <p class="faint" style="text-align:center;margin-top:10px;font-size:12.5px">${L('Gereken programlar (Sunshine, Tailscale, Moonlight) kendiliğinden kurulur. Windows bir kez izin sorar.', 'The programs it needs (Sunshine, Tailscale, Moonlight) are installed for you. Windows asks for permission once.')}</p>
+    <p class="faint" style="text-align:center;margin-top:10px;font-size:12.5px">${L('Gereken programlar (Sunshine, Moonlight) kendiliğinden kurulur, Tailscale programın içinde. Windows bir kez izin sorar.', 'The programs it needs (Sunshine, Moonlight) are installed for you; Tailscale is built in. Windows asks for permission once.')}</p>
   </div>`;
 }
 function viewCode(c){
@@ -255,10 +255,10 @@ function hostSetupCard(h){
   const ts = h.ts || {}, running = busy(), ph = running ? h.phase : '';
   const svc = h.sunService || {};
   const svcBad = h.sunInstalled && svc.exists && (!svc.manual || !svc.control);
-  const progDone = h.sunCreds === 'ok' && h.firewall && !svcBad;
+  const progDone = h.sunCreds === 'ok' && !svcBad;
   const items = [
-    {key: 'setup', done: progDone, title: L('Programlar', 'Programs'), sub: L('Sunshine, Tailscale ve kol sürücüsü kurulur, ayarlanır.', 'Sunshine, Tailscale and the controller driver are installed and set up.')},
-    {key: 'login', done: ts.backendState === 'Running', title: L('Tailscale hesabı', 'Tailscale account'), sub: L('Tarayıcıda Google/Microsoft/GitHub ile giriş. Sadece ilk sefer.', 'Log in with Google/Microsoft/GitHub in the browser. First time only.')},
+    {key: 'setup', done: progDone, title: L('Programlar', 'Programs'), sub: L('Sunshine ve kol sürücüsü kurulur, ayarlanır.', 'Sunshine and the controller driver are installed and set up.')},
+    {key: 'login', done: ts.running, title: L('Tailscale hesabı', 'Tailscale account'), sub: L('Tarayıcıda Google/Microsoft/GitHub ile giriş. Sadece ilk sefer.', 'Log in with Google/Microsoft/GitHub in the browser. First time only.')},
     {key: 'key', done: h.authKeySet, title: L('Davet anahtarı', 'Invite key'), sub: L('Arkadaşların hesap açmadan bağlanabilsin diye. Sadece ilk sefer.', 'So friends can connect without an account. First time only.')},
   ];
   const list = items.map((it, i) => {
@@ -268,7 +268,7 @@ function hostSetupCard(h){
   }).join('');
   let extra = '';
   if (!running && svcBad) extra = `<div class="note"><span class="i">!</span><span>${L('Sunshine bundan sonra sadece bu ekrandayken açık olacak. Bunun için Windows bir kez izin sorar.', 'From now on Sunshine only runs while this screen is open. Windows asks for permission once for this.')}</span></div>`;
-  if (ph === 'login') extra = `<div class="box"><b>${L('Tarayıcıda Tailscale açıldı.', 'Tailscale opened in the browser.')}</b><p>${L('Hesabınla giriş yap; bitince burası kendiliğinden devam eder.', 'Log in with your account; this continues by itself afterwards.')}</p></div>`;
+  if (ph === 'login') extra = `<div class="box"><b>${L('Tailscale bağlanıyor…', 'Connecting Tailscale…')}</b><p>${L('İlk seferde tarayıcıda Tailscale giriş sayfası açılır. Hesabınla giriş yap; bitince burası kendiliğinden devam eder.', 'The first time, the Tailscale login page opens in the browser. Log in with your account; this continues by itself afterwards.')}</p></div>`;
   if (ph === 'key') extra = `<div class="box"><b>${L('Açılan Tailscale sayfasında:', 'On the Tailscale page that opened:')}</b>
       <ol>${L('<li><b>Generate auth key…</b> butonuna bas</li><li><b>Reusable</b> seçeneğini aç</li><li><b>Generate key</b> → <b>Copy</b></li>',
               '<li>Press <b>Generate auth key…</b></li><li>Turn on <b>Reusable</b></li><li><b>Generate key</b> → <b>Copy</b></li>')}</ol>
@@ -278,7 +278,7 @@ function hostSetupCard(h){
         'Anyone with this key can join your Tailscale network and, by default, reach your other devices on it. The easiest fix is a <b>separate Tailscale account</b> for KeRemotePlay. ')}<button class="link" style="padding:0" onclick="openSecurity()">${L('Ayrıntılar', 'Details')}</button></span></div>
       <div class="row" style="margin-top:10px"><button class="btn small" onclick="act('open-keys')">${L('Sayfayı tekrar aç', 'Open the page again')}</button>
       <input type="text" id="ak" placeholder="${L('ya da buraya yapıştır: tskey-auth-…', 'or paste it here: tskey-auth-…')}" style="flex:1;min-width:200px" onchange="act('set-authkey',{key:this.value})"></div></div>`;
-  const btn = running ? '' : `<div style="margin-top:14px"><button class="btn primary big wide" onclick="act('prepare')">${progDone || ts.backendState === 'Running' ? L('Devam et', 'Continue') : L('Davet kodu oluştur', 'Make an invite code')}</button></div>`;
+  const btn = running ? '' : `<div style="margin-top:14px"><button class="btn primary big wide" onclick="act('prepare')">${progDone || ts.running ? L('Devam et', 'Continue') : L('Davet kodu oluştur', 'Make an invite code')}</button></div>`;
   return `<div class="card"><h2>${L('Davet kodu hazırlanıyor', 'Getting the invite code ready')}</h2>
     <p>${L('Bir kez yapılır; sonraki açılışlarda kod direkt hazır olur.', 'This is done once; after that the code is ready right away.')}</p>
     <div class="checklist">${list}</div>${extra}${btn}</div>`;
@@ -359,7 +359,7 @@ function viewClient(c){
   if (c.net && c.net.known && c.net.wifi) notes.push(L('Bu bilgisayar Wi-Fi\'de; takılma olursa kablo ya da 5 GHz dene.', 'This PC is on Wi-Fi; if it stutters, try a cable or 5 GHz.'));
   if (c.speed && c.speed.mbps < 8) notes.push(L(`Hat ${c.speed.mbps.toFixed(1)} Mbps; görüntü kalitesi buna göre düşürüldü.`, `The line is ${c.speed.mbps.toFixed(1)} Mbps; picture quality was lowered to match.`));
   if (hi && !hi.sunshine) notes.push(L('Host\'ta Sunshine çalışmıyor.', 'Sunshine is not running on the host.'));
-  else if (hl.sunReach === false) notes.push(L('Host\'taki Sunshine\'a ulaşılamıyor; büyük ihtimalle host\'un güvenlik duvarı engelliyor. Host KeRemotePlay\'i güncelleyip "Devam et"e bassın.', 'Sunshine on the host cannot be reached; most likely the host\'s firewall blocks it. The host should update KeRemotePlay and press "Continue".'));
+  else if (hl.sunReach === false) notes.push(L(`Host'taki Sunshine'a ulaşılamıyor. İkinizin de KeRemotePlay sürümü aynı olmalı; host Başa dön'e basıp tekrar Host seçsin.`, `Sunshine on the host cannot be reached. Both of you need the same KeRemotePlay version; the host should press Back to start and pick Host again.`));
 
   let out = `<div class="center"><div class="card">
     <div class="row" style="justify-content:space-between;align-items:flex-start"><div><h2>${esc(c.hostName || 'Host')}</h2></div>${status}</div>

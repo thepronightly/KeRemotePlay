@@ -73,8 +73,7 @@ func findExe(rel []string, pathName string) string {
 	return ""
 }
 
-func tailscaleExe() string { return findExe([]string{`Tailscale\tailscale.exe`}, "tailscale.exe") }
-func sunshineExe() string  { return findExe([]string{`Sunshine\sunshine.exe`}, "") }
+func sunshineExe() string { return findExe([]string{`Sunshine\sunshine.exe`}, "") }
 func moonlightExe() string {
 	return findExe([]string{`Moonlight Game Streaming\Moonlight.exe`}, "Moonlight.exe")
 }
@@ -88,9 +87,6 @@ func sunshineConfFile() string {
 	}
 	return ""
 }
-
-// Unattended mode needs admin rights on Windows; normal mode is enough for playing.
-func tailscaleLoginExtraArgs() []string { return nil }
 
 // wingetPath finds winget, including the App Execution Alias that LookPath may miss.
 func wingetPath() string {
@@ -230,15 +226,6 @@ func primaryDisplay() (w, h, hz int) {
 		hz = 60
 	}
 	return w, h, hz
-}
-
-// openTailscaleApp starts the Tailscale tray app so the user can log in from there.
-func openTailscaleApp() error {
-	p := findExe([]string{`Tailscale\tailscale-ipn.exe`}, "")
-	if p == "" {
-		return errors.New(L("Tailscale uygulaması bulunamadı", "the Tailscale app was not found"))
-	}
-	return exec.Command(p).Start()
 }
 
 // isElevatedProcess reports whether this process runs with admin rights.

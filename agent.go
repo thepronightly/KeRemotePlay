@@ -167,7 +167,8 @@ func agentHandler() http.Handler {
 		defer pairMu.Unlock()
 		c := getConfig()
 		logf(L("Eşleştirme isteği: %s (%s)", "Pairing request: %s (%s)"), name, ip)
-		err := sunSubmitPin(c.Host.SunUser, c.Host.SunPass, ip.String(), req.PIN, name, 45*time.Second)
+		// Moonlight reaches Sunshine through the bridge, so Sunshine sees it as 127.0.0.1.
+		err := sunSubmitPin(c.Host.SunUser, c.Host.SunPass, "127.0.0.1", req.PIN, name, 45*time.Second)
 		if err != nil {
 			logf(L("Eşleştirme başarısız: %v", "Pairing failed: %v"), err)
 			setAgent(func(s *AgentState) {
@@ -217,7 +218,12 @@ func startAgent() {
 		srv := &http.Server{Handler: agentHandler(), ReadHeaderTimeout: 10 * time.Second}
 		go func() { <-stop; _ = srv.Close() }()
 		for {
-			ln, err := net.Listen("tcp", fmt.Sprintf(":%d", AgentPort))
+			// Only on the Tailscale node: nothing listens on the PC's own network.
+			var ln net.Listener
+			n, err := curNet()
+			if err == nil {
+				ln, err = n.Listen("tcp", fmt.Sprintf(":%d", AgentPort))
+			}
 			if err != nil {
 				setAgent(func(s *AgentState) {
 					s.Running = false
@@ -255,7 +261,8 @@ func stopAgent() {
 
 // ---- client side ---------------------------------------------------------
 
-var agentHTTP = &http.Client{Transport: &http.Transport{Proxy: nil}}
+// agentHTTP talks to the host's agent over the Tailscale node.
+var agentHTTP = &http.Client{Transport: &http.Transport{Proxy: nil, DialContext: netDial}}
 
 var (
 	errInviteGone = newErr("bu kod artık geçerli değil; host'tan yeni kod iste", "this code is no longer valid; ask the host for a new one")

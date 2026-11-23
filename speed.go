@@ -75,7 +75,7 @@ func measureSpeed(ip string, port int, secret string, dur time.Duration, streams
 			defer wg.Done()
 			req, _ := http.NewRequest("GET", fmt.Sprintf("http://%s/krp/speed?sec=%d", net.JoinHostPort(ip, fmt.Sprint(port)), sec), nil)
 			req.Header.Set("X-KRP-Secret", secret)
-			cl := &http.Client{Transport: &http.Transport{Proxy: nil, DisableCompression: true}, Timeout: dur + 10*time.Second}
+			cl := &http.Client{Transport: &http.Transport{Proxy: nil, DisableCompression: true, DialContext: netDial}, Timeout: dur + 10*time.Second}
 			resp, err := cl.Do(req)
 			if err != nil {
 				errs <- err

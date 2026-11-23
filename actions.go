@@ -1,14 +1,13 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
-	"net"
 	"os"
 	"os/exec"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -43,6 +42,7 @@ type HostView struct {
 	Clients      []string   `json:"clients"`           // approved friends
 	Session      bool       `json:"session"`           // a stream is running
 	HotkeyErr    string     `json:"hotkeyErr,omitempty"`
+	Bridge       bool       `json:"bridge"` // Sunshine is reachable over Tailscale
 }
 
 var (
@@ -111,6 +111,9 @@ func hostView() HostView {
 		v.SunCreds = "down"
 	}
 	v.Firewall = cachedFirewall()
+	brMu.Lock()
+	v.Bridge = curHostBridge != nil
+	brMu.Unlock()
 	v.Ready = hostReady(v) && (c.Host.Tailnet == "" || v.TS.Tailnet == "" || v.TS.Tailnet == c.Host.Tailnet)
 	if v.Ready {
 		if c.Host.Tailnet == "" && v.TS.Tailnet != "" {
@@ -249,7 +252,7 @@ func healthLoop() {
 		case <-time.After(20 * time.Second):
 		}
 		c := getConfig()
-		if c.Mode != "client" || c.Client.HostIP == "" || tailscaleExe() == "" {
+		if c.Mode != "client" || c.Client.HostIP == "" || !tsStatus(5*time.Second).Running {
 			continue
 		}
 		healthMu.Lock()
@@ -265,7 +268,7 @@ func healthLoop() {
 			}
 			agentErr = err.Error()
 		}
-		ping := tsPing(c.Client.HostIP)
+		ping := nodePing(c.Client.HostIP)
 		var reach *bool
 		if agentErr == "" && info.Sunshine {
 			r := sunReachable(c.Client.HostIP, info.SunPort)
@@ -298,10 +301,10 @@ func clientJoin(j *Job, code string) error {
 		return err
 	}
 
-	if st := tsStatusFresh(); st.Running() && st.SelfIP == inv.IP {
+	if inv.Secret == getConfig().Host.Secret {
 		return errors.New(L("bu davet kodu bu bilgisayarın kendi kodu. Kodu arkadaşının bilgisayarında kullan", "this invite code belongs to this PC. Use it on your friend's PC"))
 	}
-	st, err := tsReach(j, inv.IP, inv.Tailnet, inv.Key)
+	st, err := clientJoinNet(j, inv.IP, inv.Key)
 	if err != nil {
 		return err
 	}
@@ -310,7 +313,7 @@ func clientJoin(j *Job, code string) error {
 	withConfig(func(c *Config) {
 		c.Client.HostIP, c.Client.HostName, c.Client.Tailnet = inv.IP, inv.Name, st.Tailnet
 		c.Client.Secret, c.Client.AgentPort, c.Client.AuthKey = inv.Secret, inv.Port, inv.Key
-		c.Client.Paired, c.Client.Apps, c.Client.Notice = false, nil, ""
+		c.Client.Paired, c.Client.Apps, c.Client.Notice, c.Client.SunBase = false, nil, "", 0
 	})
 	if err := clientPair(j); err != nil {
 		// A refused or failed connection asks for a code again next time.
@@ -327,7 +330,7 @@ func clientLeave(notice string) {
 	withConfig(func(c *Config) {
 		cl := &c.Client
 		cl.HostIP, cl.HostName, cl.Secret, cl.AuthKey, cl.Tailnet = "", "", "", "", ""
-		cl.AgentPort, cl.Paired, cl.Apps, cl.HostDisp = 0, false, nil, nil
+		cl.AgentPort, cl.Paired, cl.Apps, cl.HostDisp, cl.SunBase = 0, false, nil, nil, 0
 		cl.Notice = notice
 	})
 	healthMu.Lock()
@@ -335,27 +338,61 @@ func clientLeave(notice string) {
 	healthMu.Unlock()
 }
 
-// clientEnsureNet puts this PC back on the host's network if it left it (Tailscale
-// not started yet, switched to another tailnet, logged out...).
+// clientJoinNet starts this app's own Tailscale node with the invite's key and
+// waits until the host shows up. The node is ephemeral: it leaves the host's
+// network by itself some time after the app stops.
+func clientJoinNet(j *Job, hostIP, key string) (TSStatus, error) {
+	j.Logf("%s", L("Host'un ağına katılınıyor...", "Joining the host's network..."))
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	st, err := nodeStart(ctx, "client", key, nil)
+	if err != nil {
+		return st, err
+	}
+	if st, ok := tsWaitPeer(hostIP, 20*time.Second); ok {
+		return st, nil
+	}
+	if netOpen(hostIP, AgentPort) { // online state lags behind sometimes
+		return nodeStatusFresh(), nil
+	}
+	return st, errors.New(L("ağa katılındı ama host görünmüyor. Davet kodu güncel mi? Host'ta KeRemotePlay açık ve Host seçili mi?",
+		"joined the network but the host is not visible. Is the invite code current? Is KeRemotePlay open on the host, with Host picked?"))
+}
+
+// clientEnsureNet puts this app back on the host's network if it left it.
 func clientEnsureNet(j *Job) error {
 	c := getConfig().Client
 	if c.HostIP == "" {
 		return errNoInvite
 	}
-	st, err := tsReach(j, c.HostIP, c.Tailnet, c.AuthKey)
-	if err != nil {
-		return err
-	}
-	if st.Tailnet != "" && st.Tailnet != c.Tailnet {
-		withConfig(func(cf *Config) { cf.Client.Tailnet = st.Tailnet })
-	}
-	// Right after a profile switch peers show up as offline for a moment.
-	online := func() bool { p, _ := tsStatusFresh().Peer(c.HostIP); return p.Online }
-	if p, _ := st.Peer(c.HostIP); !p.Online && !waitFor(online, 10*time.Second) && !tcpOpen(c.HostIP, c.AgentPort) {
+	if st := nodeStatusFresh(); st.Running {
+		if p, ok := st.Peer(c.HostIP); ok && p.Online || netOpen(c.HostIP, c.AgentPort) {
+			kickHealth()
+			return nil
+		}
 		return fmt.Errorf(L("%s şu an çevrim dışı. Arkadaşının bilgisayarı açık olmalı (KeRemotePlay de açık olsun)", "%s is offline. Your friend's PC must be on, with KeRemotePlay open"), hostLabel(c))
+	}
+	if _, err := clientJoinNet(j, c.HostIP, c.AuthKey); err != nil {
+		return err
 	}
 	kickHealth()
 	return nil
+}
+
+// clientBridge makes 127.0.0.1 lead to the host's Sunshine. A Sunshine running on
+// this PC holds the same ports; it is stopped if the app may do that.
+func clientBridge(j *Job) error {
+	c := getConfig().Client
+	err := clientBridgeUp(c.HostIP, sunPortOr(c.SunBase))
+	if errors.Is(err, errPortsTaken) {
+		if s := sunServiceState(); s.Running && s.CanControl {
+			j.Logf("%s", L("Bu bilgisayardaki Sunshine kapatılıyor (aynı portları kullanıyor)...", "Stopping the Sunshine on this PC (it uses the same ports)..."))
+			_ = sunServiceSet(false)
+			waitFor(func() bool { return !sunshineRunning() }, 15*time.Second)
+			err = clientBridgeUp(c.HostIP, sunPortOr(c.SunBase))
+		}
+	}
+	return err
 }
 
 var errNoInvite = newErr("önce davet koduyla bağlan", "connect with an invite code first")
@@ -400,6 +437,11 @@ func clientPair(j *Job) error {
 		logf(L("Sunshine portları yanıt vermiyor: %s:%d", "Sunshine's ports do not answer: %s:%d"), c.HostIP, sunPortOr(info.SunPort))
 		return errors.New(sunUnreachableMsg())
 	}
+	withConfig(func(cf *Config) { cf.Client.SunBase = sunPortOr(info.SunPort) })
+	c.SunBase = sunPortOr(info.SunPort)
+	if err := clientBridge(j); err != nil {
+		return err
+	}
 
 	j.Logf(L("%s'den izin isteniyor, cevabı bekleniyor...", "Asking %s for permission, waiting for the answer..."), hostLabel(c))
 	name, _ := os.Hostname()
@@ -415,7 +457,7 @@ func clientPair(j *Job) error {
 	}
 
 	j.Logf("%s", L("Daha önce eşleşmiş mi kontrol ediliyor...", "Checking for an earlier pairing..."))
-	apps, lerr := mlListApps(c.HostIP)
+	apps, lerr := mlListApps(mlHost(c.SunBase))
 	if lerr == nil {
 		clientSetPaired(apps)
 		j.Logf("%s", L("Zaten eşleşmiş. Hazırsın.", "Already paired. You are ready."))
@@ -424,7 +466,7 @@ func clientPair(j *Job) error {
 	logf(L("Moonlight listesi: %v", "Moonlight list: %v"), lerr)
 
 	pin := randPIN()
-	cmd, err := mlStartPair(c.HostIP, pin)
+	cmd, err := mlStartPair(mlHost(c.SunBase), pin)
 	if err != nil {
 		return err
 	}
@@ -451,7 +493,7 @@ func clientPair(j *Job) error {
 	}
 	if perr != nil {
 		// Moonlight may have been paired after all (then its window only says so).
-		if apps, err := mlListApps(c.HostIP); err == nil {
+		if apps, err := mlListApps(mlHost(c.SunBase)); err == nil {
 			clientSetPaired(apps)
 			j.Logf("%s", msgReady())
 			return nil
@@ -466,7 +508,7 @@ func clientPair(j *Job) error {
 			deadline = time.Now() // window closed by the user: check once more
 		case <-time.After(1500 * time.Millisecond):
 		}
-		if apps, lerr = mlListApps(c.HostIP); lerr == nil || time.Now().After(deadline) {
+		if apps, lerr = mlListApps(mlHost(c.SunBase)); lerr == nil || time.Now().After(deadline) {
 			break
 		}
 	}
@@ -498,7 +540,10 @@ func waitExit(cmd *exec.Cmd, timeout time.Duration) {
 
 func clientRefreshApps(j *Job) error {
 	c := getConfig().Client
-	apps, err := mlListApps(c.HostIP)
+	if err := clientBridge(j); err != nil {
+		return err
+	}
+	apps, err := mlListApps(mlHost(c.SunBase))
 	if err != nil {
 		if errors.Is(err, errNotPaired) {
 			withConfig(func(cf *Config) { cf.Client.Paired = false })
@@ -557,18 +602,28 @@ func clientPlay(j *Job, app string) error {
 		return err
 	}
 	c := getConfig().Client
-	// Takes a moment when paired; also notices a host that forgot this PC.
-	j.Logf("%s", L("Host kontrol ediliyor...", "Checking the host..."))
-	apps, lerr := mlListAppsWithin(c.HostIP, 12*time.Second)
-	switch {
-	case lerr == nil:
-		clientSetPaired(apps)
-	case !c.Paired || errors.Is(lerr, errNotPaired):
+	if c.SunBase == 0 || !c.Paired {
+		// Not paired in this run yet: pairing also learns Sunshine's ports and opens the bridge.
 		if err := clientPair(j); err != nil {
 			return err
 		}
-	default:
-		logf(L("Moonlight listesi: %v", "Moonlight list: %v"), lerr)
+	} else {
+		if err := clientBridge(j); err != nil {
+			return err
+		}
+		// Takes a moment when paired; also notices a host that forgot this PC.
+		j.Logf("%s", L("Host kontrol ediliyor...", "Checking the host..."))
+		apps, lerr := mlListAppsWithin(mlHost(c.SunBase), 12*time.Second)
+		switch {
+		case lerr == nil:
+			clientSetPaired(apps)
+		case errors.Is(lerr, errNotPaired):
+			if err := clientPair(j); err != nil {
+				return err
+			}
+		default:
+			logf(L("Moonlight listesi: %v", "Moonlight list: %v"), lerr)
+		}
 	}
 	c = getConfig().Client
 	if len(c.Apps) > 0 && !slices.Contains(c.Apps, app) {
@@ -599,7 +654,7 @@ func clientPlay(j *Job, app string) error {
 	// host notices it and the next connection has to be approved again.
 	args := append(plan.moonlightArgs(), "--no-audio-on-host", "--quit-after")
 	logf(L("Yayın başlatılıyor: %s → %s %v", "Starting the stream: %s → %s %v"), c.HostIP, app, args)
-	if err := mlStream(c.HostIP, app, args); err != nil {
+	if err := mlStream(mlHost(c.SunBase), app, args); err != nil {
 		return err
 	}
 	j.Logf(L("Moonlight açılıyor: %s", "Opening Moonlight: %s"), app)
@@ -612,8 +667,8 @@ func clientDisplay() DisplayInfo {
 }
 
 func sunUnreachableMsg() string {
-	return L("Host'taki KeRemotePlay'e ulaşılıyor ama Sunshine'a ulaşılamıyor; büyük ihtimalle host'un Windows güvenlik duvarı engelliyor. Host KeRemotePlay'i son sürüme güncelleyip \"Devam et\"e bassın (güvenlik duvarı izni eklenir), sonra tekrar dene",
-		"KeRemotePlay on the host answers but Sunshine does not; most likely the host's Windows firewall blocks it. The host should update KeRemotePlay to the latest version and press \"Continue\" (this adds the firewall rule), then try again")
+	return L("Host'taki KeRemotePlay'e ulaşılıyor ama Sunshine'a ulaşılamıyor. İkinizin de KeRemotePlay sürümü aynı olmalı; host Başa dön'e basıp tekrar Host seçsin, sonra tekrar dene",
+		"KeRemotePlay on the host answers but Sunshine does not. Both of you need the same KeRemotePlay version; the host should press Back to start, pick Host again, then try again")
 }
 
 func sunPortOr(p int) int {
@@ -624,20 +679,8 @@ func sunPortOr(p int) int {
 }
 
 // sunReachable: Moonlight's first contact (Sunshine's HTTP or HTTPS port)
-// answers over Tailscale.
+// answers through the host's bridge.
 func sunReachable(ip string, port int) bool {
 	port = sunPortOr(port)
-	return tcpOpen(ip, port) || tcpOpen(ip, port-5)
-}
-
-func tcpOpen(ip string, port int) bool {
-	if port <= 0 {
-		port = AgentPort
-	}
-	c, err := net.DialTimeout("tcp", net.JoinHostPort(ip, strconv.Itoa(port)), 3*time.Second)
-	if err != nil {
-		return false
-	}
-	c.Close()
-	return true
+	return netOpen(ip, port) || netOpen(ip, port-5)
 }

@@ -34,6 +34,28 @@ jobs:
           go build -trimpath -ldflags "-s -w -H windowsgui" -o dist/KeRemotePlay.exe .
           cd dist && sha256sum KeRemotePlay.exe > KeRemotePlay.exe.sha256 && cat KeRemotePlay.exe.sha256
 
+      # The exe contains Tailscale (tsnet) and other Go modules; their licenses
+      # (BSD, MIT, Apache-2.0...) have to ship with it.
+      - name: Third-party notices
+        shell: bash
+        run: |
+          out=dist/THIRD_PARTY_NOTICES.txt
+          {
+            echo "KeRemotePlay includes the following third-party software."
+            echo "Each module's license text follows its name."
+            echo
+            echo "==== Go standard library ($(go env GOVERSION))"
+            cat "$(go env GOROOT)/LICENSE"
+          } > "$out"
+          missing=""
+          go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}}@{{.Version}}|{{.Dir}}{{end}}{{end}}' . | sort -u |
+          while IFS='|' read -r mod dir; do
+            files=$(find "$dir" -maxdepth 1 -type f | grep -i -E '/(license|licence|copying|notice|patents)[^/]*$' | sort || true)
+            [ -z "$files" ] && { echo "no license file: $mod" >&2; continue; }
+            { echo; echo "==== $mod"; for f in $files; do echo "--- $(basename "$f")"; cat "$f"; done; } >> "$out"
+          done
+          grep -c '^==== ' "$out"
+
       - uses: actions/upload-artifact@v4
         with:
           name: KeRemotePlay
@@ -73,5 +95,5 @@ jobs:
           Before using it, read [Security and known limits](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}#security-and-known-limits)
           · [Güvenlik ve bilinen sınırlar](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/main/README.tr.md#güvenlik-ve-bilinen-sınırlar).
           EOF
-          gh release create "$GITHUB_REF_NAME" dist/KeRemotePlay.exe dist/KeRemotePlay.exe.sha256 \
+          gh release create "$GITHUB_REF_NAME" dist/KeRemotePlay.exe dist/KeRemotePlay.exe.sha256 dist/THIRD_PARTY_NOTICES.txt \
             --title "KeRemotePlay $GITHUB_REF_NAME" --notes-file notes.md --generate-notes --prerelease
