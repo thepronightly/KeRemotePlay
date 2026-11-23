@@ -342,6 +342,9 @@ func clientLeave(notice string) {
 // waits until the host shows up. The node is ephemeral: it leaves the host's
 // network by itself some time after the app stops.
 func clientJoinNet(j *Job, hostIP, key string) (TSStatus, error) {
+	// Always a fresh node: one left from an earlier code may be on another host's network.
+	bridgesDown()
+	nodeStop()
 	j.Logf("%s", L("Host'un ağına katılınıyor...", "Joining the host's network..."))
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()

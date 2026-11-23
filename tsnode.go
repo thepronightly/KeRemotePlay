@@ -210,12 +210,6 @@ func nodeStop() {
 	tsInvalidate()
 }
 
-// nodeLogout forgets the host's login (e.g. it belongs to another network).
-func nodeLogout() {
-	nodeStop()
-	_ = os.RemoveAll(filepath.Join(dataDir(), "tsnet", "host"))
-}
-
 // ---- status ----------------------------------------------------------------
 
 type TSPeer struct {

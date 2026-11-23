@@ -19,7 +19,9 @@ button at the top right switches it, and the choice is remembered.
 > If something goes wrong, look at the log in `%APPDATA%\KeRemotePlay\krp.log`.
 >
 > **0.9.8 changed the network:** Tailscale is no longer installed; it runs inside KeRemotePlay.
-> Both of you need 0.9.8 (or both an older version).
+> Both of you need 0.9.8 (or both an older version). Versions up to 0.9.7 installed Tailscale and
+> may have left it running and connected to the KeRemotePlay network. 0.9.8 never touches it: if
+> you do not use it otherwise, quit it from the tray icon or uninstall it.
 
 ## How it works
 

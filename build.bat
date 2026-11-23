@@ -1,5 +1,5 @@
 @echo off
-rem KeRemotePlay derleme betigi (Go 1.24+ gerekir)
+rem KeRemotePlay derleme betigi (Go 1.27+ gerekir)
 cd /d "%~dp0"
 go mod tidy || exit /b 1
 go test ./... || exit /b 1

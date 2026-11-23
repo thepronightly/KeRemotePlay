@@ -15,7 +15,9 @@ Program Türkçe ve İngilizce. İlk açılışta Windows'un diline göre başla
 > Bir şey takılırsa `%APPDATA%\KeRemotePlay\krp.log` kaydına bak.
 >
 > **0.9.8'de ağ değişti:** Tailscale artık ayrıca kurulmuyor, KeRemotePlay'in içinde çalışıyor.
-> İkinizin de 0.9.8 kullanması gerekiyor (ya da ikinizin de eski sürüm).
+> İkinizin de 0.9.8 kullanması gerekiyor (ya da ikinizin de eski sürüm). 0.9.7'ye kadarki
+> sürümler Tailscale'i kurmuştu; açık ve KeRemotePlay ağına bağlı kalmış olabilir. 0.9.8 ona hiç
+> dokunmaz: başka bir şey için kullanmıyorsan tepsi simgesinden kapat ya da kaldır.
 
 ## Nasıl çalışıyor
 

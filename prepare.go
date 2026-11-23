@@ -16,6 +16,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -262,16 +263,29 @@ func findInvite(s string) string {
 
 // ---- client --------------------------------------------------------------
 
+// clientFwAsked: the optional firewall rule was asked for once in this run.
+var clientFwAsked atomic.Bool
+
 // clientInstall installs Moonlight if missing and adds the firewall rule for
 // Tailscale's direct connections (one UAC prompt, only when something is missing).
+// The rule alone is optional: without it the connection goes through a relay. So
+// it is asked for once per run, and a "No" at the prompt does not stop playing.
 func clientInstall(j *Job) error {
 	req := elevReq{Action: "setup"}
 	if components["moonlight"].Find() == "" {
 		req.Install = append(req.Install, "moonlight")
 	}
-	req.Firewall = !firewallRuleExists()
+	req.Firewall = !firewallRuleExists() && (len(req.Install) > 0 || !clientFwAsked.Load())
 	if req.empty() {
 		return nil
 	}
-	return elevate(j, req)
+	if len(req.Install) > 0 {
+		return elevate(j, req)
+	}
+	clientFwAsked.Store(true)
+	if err := elevate(j, req); err != nil {
+		logf(L("Güvenlik duvarı kuralı eklenemedi (bağlantı aracı sunucudan geçebilir): %v", "Could not add the firewall rule (the connection may go through a relay): %v"), err)
+		j.Logf("%s", L("Güvenlik duvarı izni verilmedi; yine de bağlanılıyor.", "No firewall permission; connecting anyway."))
+	}
+	return nil
 }
