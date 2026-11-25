@@ -46,6 +46,7 @@ type ClientConfig struct {
 	HostDisp  *DisplayInfo `json:"-"`
 	Notice    string       `json:"-"` // why the app went back to asking for a code
 	SunBase   int          `json:"-"` // host Sunshine's base port; the client bridge mirrors it
+	PairedAt  int64        `json:"-"` // unix time of the last pairing in this run
 
 	Stream StreamSettings `json:"stream"`
 	Speed  *SpeedResult   `json:"speed,omitempty"`

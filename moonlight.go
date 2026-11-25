@@ -194,6 +194,7 @@ func mlStream(hostIP, app string, extra []string) error {
 	go func() {
 		_ = c.Wait()
 		setStreaming(false)
+		streamEnded()
 		close(done)
 		mlMu.Lock()
 		if mlCmd == c {

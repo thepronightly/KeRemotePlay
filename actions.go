@@ -459,15 +459,10 @@ func clientPair(j *Job) error {
 		return errors.New(ask.Error)
 	}
 
-	j.Logf("%s", L("Daha önce eşleşmiş mi kontrol ediliyor...", "Checking for an earlier pairing..."))
-	apps, lerr := mlListApps(mlHost(c.HostIP, c.SunBase))
-	if lerr == nil {
-		clientSetPaired(apps)
-		j.Logf("%s", L("Zaten eşleşmiş. Hazırsın.", "Already paired. You are ready."))
-		return nil
-	}
-	logf(L("Moonlight listesi: %v", "Moonlight list: %v"), lerr)
-
+	// No "already paired?" check first: the host removes every pairing when it
+	// starts and when a session ends, so the answer is always no. (If a pairing
+	// was left over anyway, the host's PIN wait times out and the check below
+	// still finds it, just slower.)
 	pin := randPIN()
 	cmd, err := mlStartPair(mlHost(c.HostIP, c.SunBase), pin)
 	if err != nil {
@@ -484,8 +479,8 @@ func clientPair(j *Job) error {
 			_ = cmd.Process.Kill()
 		}
 	}()
+	// The host waits for Moonlight's request itself, so the PIN goes at once.
 	j.Logf("%s", L("Moonlight eşleştirme penceresi açıldı, PIN host'a otomatik gönderiliyor...", "Moonlight's pairing window is open, sending the PIN to the host..."))
-	time.Sleep(2 * time.Second)
 	var res struct {
 		OK    bool   `json:"ok"`
 		Error string `json:"error"`
@@ -504,15 +499,19 @@ func clientPair(j *Job) error {
 		return fmt.Errorf(L("host eşleştirmeyi onaylayamadı: %v", "the host could not approve the pairing: %v"), perr)
 	}
 	j.Logf("%s", L("Host onayladı, eşleştirme tamamlanıyor...", "The host approved, finishing the pairing..."))
+	// The one check that stays: Moonlight has really saved the pairing (its
+	// window finishes the handshake on its own). Asked at once, then every second.
+	var apps []string
+	var lerr error
 	deadline := time.Now().Add(60 * time.Second)
 	for {
+		if apps, lerr = mlListApps(mlHost(c.HostIP, c.SunBase)); lerr == nil || time.Now().After(deadline) {
+			break
+		}
 		select {
 		case <-exited:
 			deadline = time.Now() // window closed by the user: check once more
-		case <-time.After(1500 * time.Millisecond):
-		}
-		if apps, lerr = mlListApps(mlHost(c.HostIP, c.SunBase)); lerr == nil || time.Now().After(deadline) {
-			break
+		case <-time.After(time.Second):
 		}
 	}
 	if lerr != nil {
@@ -528,7 +527,7 @@ func msgReady() string {
 }
 
 func clientSetPaired(apps []string) {
-	withConfig(func(cf *Config) { cf.Client.Paired, cf.Client.Apps = true, apps })
+	withConfig(func(cf *Config) { cf.Client.Paired, cf.Client.Apps, cf.Client.PairedAt = true, apps, time.Now().Unix() })
 	kickHealth()
 }
 
@@ -610,6 +609,11 @@ func clientPlay(j *Job, app string) error {
 		if err := clientPair(j); err != nil {
 			return err
 		}
+	} else if recentlyPaired(c) {
+		// Just paired: Moonlight is ready, no need to start it once more to check.
+		if err := clientBridge(j); err != nil {
+			return err
+		}
 	} else {
 		if err := clientBridge(j); err != nil {
 			return err
@@ -686,4 +690,21 @@ func sunPortOr(p int) int {
 func sunReachable(ip string, port int) bool {
 	port = sunPortOr(port)
 	return netOpen(ip, port) || netOpen(ip, port-5)
+}
+
+// streamEnded runs when Moonlight's stream closes. The host removes every
+// pairing at the end of a session (see session.go), so the next Play pairs
+// again straight away instead of first finding out with a slow check.
+func streamEnded() {
+	withConfig(func(cf *Config) {
+		if cf.Mode == "client" {
+			cf.Client.Paired, cf.Client.PairedAt = false, 0
+		}
+	})
+	kickHealth()
+}
+
+// recentlyPaired: paired in this run a moment ago, so checking again is wasted time.
+func recentlyPaired(c ClientConfig) bool {
+	return c.Paired && c.PairedAt > 0 && time.Since(time.Unix(c.PairedAt, 0)) < 2*time.Minute
 }

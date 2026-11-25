@@ -991,3 +991,24 @@ func TestLoopbackPerHost(t *testing.T) {
 	}
 	ln.Close()
 }
+
+// After a stream the pairing is gone (the host removes it), and a fresh one
+// skips the extra check for a while.
+func TestPairingShortcuts(t *testing.T) {
+	t.Setenv("KRP_DATA_DIR", t.TempDir())
+	loadConfig()
+	withConfig(func(c *Config) { c.Mode = "client" })
+	t.Cleanup(func() { withConfig(func(c *Config) { c.Mode = "" }) })
+	clientSetPaired([]string{"Desktop"})
+	if !recentlyPaired(getConfig().Client) {
+		t.Fatal("fresh pairing not recent")
+	}
+	streamEnded()
+	if c := getConfig().Client; c.Paired || recentlyPaired(c) {
+		t.Fatal("pairing still counted after the stream")
+	}
+	old := ClientConfig{Paired: true, PairedAt: time.Now().Add(-5 * time.Minute).Unix()}
+	if recentlyPaired(old) {
+		t.Fatal("old pairing counted as recent")
+	}
+}
