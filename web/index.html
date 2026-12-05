@@ -311,7 +311,7 @@ function confirmNewCode(){
   if (confirm(L('Yeni kod üretilsin mi? Eski kod yeni bağlantılarda çalışmaz; zaten bağlanmış arkadaşlar etkilenmez.', 'Make a new code? The old one stops working for new connections; friends already connected are not affected.'))) act('new-secret');
 }
 function confirmClearKey(){
-  if (confirm(L('Tailscale davet anahtarı değiştirilsin mi?', 'Change the Tailscale invite key?'))) act('clear-authkey');
+  if (confirm(L('Tailscale davet anahtarı değiştirilsin mi? Tailscale\'in anahtar sayfası açılır; yeni anahtarı Reusable açık oluşturup kopyala.', 'Change the Tailscale invite key? Tailscale\'s keys page opens; make the new key with Reusable on and copy it.'))) act('clear-authkey');
 }
 
 function hostSettings(h){

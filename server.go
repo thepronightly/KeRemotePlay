@@ -173,6 +173,14 @@ func doAction(req actionReq) error {
 		return hostSetAuthKey(a["key"])
 	case "clear-authkey":
 		withConfig(func(c *Config) { c.Host.AuthKey = "" })
+		// Go straight to the key step (the keys page opens) instead of leaving
+		// the user at a "Continue" button. If something else is running, the
+		// button is still there afterwards.
+		if getConfig().Mode == "host" {
+			if err := startHostPrepare(); err != nil && !errors.Is(err, errBusy) {
+				return err
+			}
+		}
 		return nil
 	case "copy-invite":
 		inv := hostView().Invite
