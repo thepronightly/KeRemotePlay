@@ -463,6 +463,11 @@ func clientPair(j *Job) error {
 	// starts and when a session ends, so the answer is always no. (If a pairing
 	// was left over anyway, the host's PIN wait times out and the check below
 	// still finds it, just slower.)
+	// Moonlight would otherwise keep using its old pairing that the host has
+	// already removed, and never ask for a PIN.
+	if n := mlForgetBridgeHosts(); n > 0 {
+		logf(L("Moonlight'taki eski eşleşme kaydı silindi (%d)", "Removed Moonlight's old pairing record (%d)"), n)
+	}
 	pin := randPIN()
 	cmd, err := mlStartPair(mlHost(c.HostIP, c.SunBase), pin)
 	if err != nil {
