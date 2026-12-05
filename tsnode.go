@@ -189,6 +189,11 @@ func nodeStart(ctx context.Context, role, authKey string, onLogin func(url strin
 			}
 			return TSStatus{}, newErr("Tailscale girişi zamanında tamamlanmadı; tekrar dene", "the Tailscale login did not finish in time; try again")
 		}
+		if role == "client" && strings.Contains(err.Error(), "invalid key") {
+			// Usually a one-off key: the first join used it up.
+			logf(L("Tailscale bağlanamadı: %v", "Tailscale could not connect: %v"), err)
+			return TSStatus{}, errKeyInvalid
+		}
 		return TSStatus{}, fmt.Errorf(L("Tailscale bağlanamadı: %v", "Tailscale could not connect: %v"), err)
 	}
 	st := nodeStatusFresh()
@@ -309,6 +314,11 @@ func tsWaitPeer(ip string, max time.Duration) (TSStatus, bool) {
 	tsInvalidate()
 	return st, ok
 }
+
+// errKeyInvalid: the auth key in the invite code no longer works. Each join
+// uses the key again, so a key made without "Reusable" works only once.
+var errKeyInvalid = newErr("davet kodundaki Tailscale anahtarı artık geçerli değil (büyük ihtimalle tek kullanımlık ya da süresi dolmuş). Host, Tailscale'de \"Reusable\" açık yeni bir anahtar oluşturup Ayarlar'dan girmeli, sonra yeni kodu göndermeli",
+	"the Tailscale key in the invite code is no longer valid (most likely one-off or expired). The host should make a new key with \"Reusable\" on in Tailscale, enter it in Settings and send the new code")
 
 // ---- ping ------------------------------------------------------------------
 
@@ -492,9 +502,27 @@ func bridgeAccept(ln net.Listener, dial func(ctx context.Context) (net.Conn, err
 	}
 }
 
+// udpSockBuf is the socket buffer for the bridge's own UDP sockets. Sunshine
+// sends each frame as a burst of hundreds of packets (a key frame can be
+// several hundred KB); Windows' default 64 KB buffer overflows before the
+// bridge has passed them on, and the lost packets show as a broken picture.
+// Sunshine and Moonlight use large buffers on their sockets for the same reason.
+const udpSockBuf = 8 << 20
+
+func growUDPBuf(c any) {
+	if s, ok := c.(interface {
+		SetReadBuffer(int) error
+		SetWriteBuffer(int) error
+	}); ok {
+		_ = s.SetReadBuffer(udpSockBuf)
+		_ = s.SetWriteBuffer(udpSockBuf)
+	}
+}
+
 // bridgeUDP relays datagrams: each sender gets its own outgoing socket and the
 // replies on it go back to that sender. Idle flows expire after 30 s.
 func bridgeUDP(pc net.PacketConn, dial func(ctx context.Context) (net.Conn, error)) {
+	growUDPBuf(pc) // only the OS sockets have buffers to grow; Tailscale's are skipped
 	type flow struct{ c net.Conn }
 	var mu sync.Mutex
 	flows := map[string]*flow{}
@@ -524,6 +552,7 @@ func bridgeUDP(pc net.PacketConn, dial func(ctx context.Context) (net.Conn, erro
 				mu.Unlock()
 				continue
 			}
+			growUDPBuf(c)
 			f = &flow{c: c}
 			flows[key] = f
 			go func() {

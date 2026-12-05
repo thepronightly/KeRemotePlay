@@ -669,6 +669,17 @@ func clientPlay(j *Job, app string) error {
 	if err := mlStream(mlHost(c.HostIP, c.SunBase), app, args); err != nil {
 		return err
 	}
+	// Which way the stream goes decides its quality: a DERP relay is rate
+	// limited and loses packets at streaming rates.
+	go func(ip string) {
+		time.Sleep(5 * time.Second)
+		p := nodePing(ip)
+		if !p.OK {
+			logf(L("Yayın yolu ölçülemedi: %s", "Could not measure the stream's path: %s"), p.Error)
+			return
+		}
+		logf(L("Yayın yolu: %s (%s), %d ms", "Stream path: %s (%s), %d ms"), p.Kind, p.Via, p.Ms)
+	}(c.HostIP)
 	j.Logf(L("Moonlight açılıyor: %s", "Opening Moonlight: %s"), app)
 	return nil
 }
